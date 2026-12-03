@@ -186,6 +186,7 @@ end;
 function TWordDocument.AddTable(const Rows, Cols: Integer): IWordTable;
 begin
   var Table := TWordTable.Create(Rows, Cols);
+  Table.AnchorIndex := FContent.Paragraphs.Count;
   FContent.Tables.Add(Table);
   Result := Table;
 end;
