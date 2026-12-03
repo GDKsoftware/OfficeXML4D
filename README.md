@@ -1,6 +1,6 @@
-<img src="logo.png" align="right" width="128" alt="OfficeXML4D logo"/>
-
 # Office4D
+
+<img src="logo.png" align="right" width="128" alt="OfficeXML4D logo"/>
 
 [![Release](https://img.shields.io/github/v/release/GDKsoftware/OfficeXML4D?color=002151)](https://github.com/GDKsoftware/OfficeXML4D/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-65BA13)](LICENSE)
