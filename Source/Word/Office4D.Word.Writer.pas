@@ -26,6 +26,7 @@ type
     function GenerateHeaderXml: string;
     function GenerateFooterXml: string;
     function GenerateNumberingXml: string;
+    function GenerateSettingsXml: string;
     function GenerateBorderXml(const ElementName: string; const Border: TTableBorder): string;
     function GenerateDrawingXml(const ImageRun: TWordRun; ImageIndex: Integer; RelIdOffset: Integer): string;
     function CollectHyperlinks: TList<string>;
@@ -55,6 +56,10 @@ const
   PictureNs = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
 
   PartDocumentRels = 'word/_rels/document.xml.rels';
+  PartSettings = 'word/settings.xml';
+
+  WordCompatibilityUri = 'http://schemas.microsoft.com/office/word';
+  CompatibilityModeWord2013AndLater = 15;
 
 { TWordDocumentWriter }
 
@@ -117,6 +122,20 @@ begin
     '</w:numbering>';
 end;
 
+function TWordDocumentWriter.GenerateSettingsXml: string;
+begin
+  const CompatibilityModeSetting = Format('<w:compatSetting w:name="compatibilityMode" w:uri="%s" w:val="%d"/>',
+                                         [WordCompatibilityUri, CompatibilityModeWord2013AndLater]);
+
+  Result :=
+    XmlDeclaration + sLineBreak +
+    '<w:settings xmlns:w="' + WordprocessingNs + '">' +
+    '<w:compat>' +
+    CompatibilityModeSetting +
+    '</w:compat>' +
+    '</w:settings>';
+end;
+
 function TWordDocumentWriter.GenerateContentTypesXml: string;
 begin
   var NumberingOverride := '';
@@ -159,6 +178,7 @@ begin
     '<Default Extension="xml" ContentType="application/xml"/>' +
     ImageDefaults +
     '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    '<Override PartName="/' + PartSettings + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
     NumberingOverride +
     HeaderOverride +
     FooterOverride +
@@ -227,6 +247,11 @@ begin
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" ' +
         'Target="media/image' + IntToStr(I + 1) + '.' + Ext + '"/>';
     end;
+    NextId := NextId + Images.Count;
+
+    RelsContent := RelsContent +
+      Format('<Relationship Id="rId%d" Type="%s/settings" Target="settings.xml"/>',
+             [NextId, NsOfficeDocumentRelationships]);
 
     Result :=
       XmlDeclaration + sLineBreak +
@@ -506,6 +531,7 @@ begin
   Zip.Add(TEncoding.UTF8.GetBytes(RelsXml), PartRootRels);
   Zip.Add(TEncoding.UTF8.GetBytes(DocumentXml), 'word/document.xml');
   Zip.Add(TEncoding.UTF8.GetBytes(DocumentRelsXml), PartDocumentRels);
+  Zip.Add(TEncoding.UTF8.GetBytes(GenerateSettingsXml), PartSettings);
 
   if HasListParagraphs then
     Zip.Add(TEncoding.UTF8.GetBytes(GenerateNumberingXml), 'word/numbering.xml');

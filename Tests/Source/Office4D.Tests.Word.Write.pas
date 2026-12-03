@@ -46,6 +46,9 @@ type
     procedure SaveToFile_ContainsDocumentXml;
 
     [Test]
+    procedure SaveToFile_NewDocument_SettingsDeclareCurrentCompatibilityMode;
+
+    [Test]
     procedure SaveToStream_WritesToStream;
 
     [Test]
@@ -164,7 +167,11 @@ implementation
 
 uses
   System.Zip,
+  Office4D.Types,
   Office4D.Package;
+
+const
+  PartDocumentRels = 'word/_rels/document.xml.rels';
 
 { TWordWriteTests }
 
@@ -237,7 +244,7 @@ begin
   var Package := TOXMLPackage.Create;
   try
     Package.Open(FTempFile);
-    Assert.IsTrue(Package.PartExists('[Content_Types].xml'), 'Should contain [Content_Types].xml');
+    Assert.IsTrue(Package.PartExists(PartContentTypes), 'Should contain [Content_Types].xml');
   finally
     Package.Free;
   end;
@@ -252,6 +259,28 @@ begin
   try
     Package.Open(FTempFile);
     Assert.IsTrue(Package.PartExists('word/document.xml'), 'Should contain word/document.xml');
+  finally
+    Package.Free;
+  end;
+end;
+
+procedure TWordWriteTests.SaveToFile_NewDocument_SettingsDeclareCurrentCompatibilityMode;
+begin
+  const ExpectedSetting = '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>';
+  FDoc.AddParagraph.AddRun('Test');
+
+  FDoc.SaveToFile(FTempFile);
+
+  var Package := TOXMLPackage.Create;
+  try
+    Package.Open(FTempFile);
+    const SettingsXml = Package.GetPartContent('word/settings.xml');
+    const RelsXml = Package.GetPartContent(PartDocumentRels);
+    const ContentTypesXml = Package.GetPartContent(PartContentTypes);
+
+    Assert.Contains(SettingsXml, ExpectedSetting, 'Settings should declare compatibility mode 15');
+    Assert.Contains(RelsXml, 'relationships/settings" Target="settings.xml"', 'Document should relate to settings.xml');
+    Assert.Contains(ContentTypesXml, '<Override PartName="/word/settings.xml"', 'Content types should declare settings.xml');
   finally
     Package.Free;
   end;
@@ -394,7 +423,7 @@ begin
   var Package := TOXMLPackage.Create;
   try
     Package.Open(FTempFile);
-    var RelsXml := Package.GetPartContent('word/_rels/document.xml.rels');
+    var RelsXml := Package.GetPartContent(PartDocumentRels);
     Assert.IsTrue(Pos('https://www.example.com', RelsXml) > 0, 'Should contain hyperlink URL in relationships');
     Assert.IsTrue(Pos('hyperlink', RelsXml) > 0, 'Should contain hyperlink relationship type');
   finally
@@ -882,7 +911,7 @@ begin
   var Package := TOXMLPackage.Create;
   try
     Package.Open(FTempFile);
-    var RelsXml := Package.GetPartContent('word/_rels/document.xml.rels');
+    var RelsXml := Package.GetPartContent(PartDocumentRels);
     Assert.IsTrue(Pos('Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"', RelsXml) > 0,
       'Should contain image relationship type');
     Assert.IsTrue(Pos('Target="media/image1.png"', RelsXml) > 0, 'Should contain image target');
@@ -914,7 +943,7 @@ begin
   var Package := TOXMLPackage.Create;
   try
     Package.Open(FTempFile);
-    var ContentTypes := Package.GetPartContent('[Content_Types].xml');
+    var ContentTypes := Package.GetPartContent(PartContentTypes);
     Assert.IsTrue(Pos('Extension="png" ContentType="image/png"', ContentTypes) > 0, 'Should contain PNG content type');
     Assert.IsTrue(Pos('Extension="jpeg" ContentType="image/jpeg"', ContentTypes) > 0, 'Should contain JPEG content type');
   finally
