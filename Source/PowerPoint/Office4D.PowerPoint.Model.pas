@@ -55,22 +55,85 @@ type
     function AddRun(const Text: string): IPowerPointRun;
   end;
 
+  TPowerPointTable = class(TInterfacedObject, IPowerPointTable)
+  private
+    FCells: TArray<TArray<string>>;
+    FColCount: Integer;
+
+    function GetRowCount: Integer;
+    function GetColCount: Integer;
+    function GetCellText(Row, Col: Integer): string;
+  public
+    constructor Create(const RowCount, ColCount: Integer);
+
+    procedure SetCellText(const Row, Col: Integer; const Text: string);
+  end;
+
+  TPowerPointShape = class(TInterfacedObject, IPowerPointShape)
+  private
+    FId: Integer;
+    FName: string;
+    FKind: TPowerPointShapeKind;
+    FPlaceholderType: string;
+    FPlaceholderIndex: Integer;
+    FHasGeometry: Boolean;
+    FBounds: TPowerPointBounds;
+    FParagraphs: TList<IPowerPointParagraph>;
+    FPicture: TPowerPointPicture;
+    FTable: IPowerPointTable;
+
+    function GetId: Integer;
+    function GetName: string;
+    function GetKind: TPowerPointShapeKind;
+    function GetPlaceholderType: string;
+    function GetPlaceholderIndex: Integer;
+    function GetHasGeometry: Boolean;
+    function GetBounds: TPowerPointBounds;
+    function GetParagraphCount: Integer;
+    function GetParagraph(Index: Integer): IPowerPointParagraph;
+    function GetText: string;
+    function GetPicture: TPowerPointPicture;
+    function GetTable: IPowerPointTable;
+  public
+    constructor Create(const Id: Integer; const Name: string; const Kind: TPowerPointShapeKind);
+    destructor Destroy; override;
+
+    function AddParagraph: IPowerPointParagraph; overload;
+    function AddParagraph(const Text: string): IPowerPointParagraph; overload;
+    procedure SetPlaceholder(const PlaceholderType: string; const PlaceholderIndex: Integer);
+    procedure SetBounds(const Bounds: TPowerPointBounds);
+    procedure SetPicture(const Picture: TPowerPointPicture);
+    procedure SetTable(const Table: IPowerPointTable);
+  end;
+
   TPowerPointSlide = class(TInterfacedObject, IPowerPointSlide)
   private
     FTitle: string;
     FParagraphs: TList<IPowerPointParagraph>;
+    FShapes: TList<IPowerPointShape>;
+    FNotes: string;
 
     function GetTitle: string;
     procedure SetTitle(const Value: string);
     function GetText: string;
     function GetParagraphCount: Integer;
     function GetParagraph(Index: Integer): IPowerPointParagraph;
+    function GetShapeCount: Integer;
+    function GetShape(Index: Integer): IPowerPointShape;
+    function GetNotes: string;
+    function NextShapeId: Integer;
   public
     constructor Create;
     destructor Destroy; override;
 
     function AddParagraph: IPowerPointParagraph; overload;
     function AddParagraph(const Text: string): IPowerPointParagraph; overload;
+    function AddTextBox(const Bounds: TPowerPointBounds; const Text: string): IPowerPointShape;
+    function AddPicture(const Bounds: TPowerPointBounds; const Picture: TPowerPointPicture): IPowerPointShape;
+
+    /// Not part of IPowerPointSlide: what a reader fills.
+    procedure AddShape(const Shape: IPowerPointShape);
+    procedure SetNotes(const Value: string);
   end;
 
   /// <summary>
@@ -82,6 +145,8 @@ type
   private
     FSlides: TList<IPowerPointSlide>;
     FMetadata: TDocumentMetadata;
+    FSlideSize: TPowerPointSlideSize;
+    FSections: TList<TPowerPointSection>;
   public
     constructor Create;
     destructor Destroy; override;
@@ -91,9 +156,21 @@ type
 
     property Slides: TList<IPowerPointSlide> read FSlides;
     property Metadata: TDocumentMetadata read FMetadata write FMetadata;
+    property SlideSize: TPowerPointSlideSize read FSlideSize write FSlideSize;
+    property Sections: TList<TPowerPointSection> read FSections;
   end;
 
 implementation
+
+const
+  NoPlaceholder = -1;
+  TextBoxNamePrefix = 'TextBox';
+  PictureNamePrefix = 'Picture';
+  ShapeNameFormat = '%s %d';
+
+  /// The writer gives the title and body placeholders ids 2 and 3, so the
+  /// shapes added in code start after them.
+  FirstAddedShapeId = 4;
 
 { TPowerPointRun }
 
@@ -225,18 +302,221 @@ begin
   FIndentLevel := Value;
 end;
 
+{ TPowerPointTable }
+
+constructor TPowerPointTable.Create(const RowCount, ColCount: Integer);
+begin
+  inherited Create;
+  FColCount := ColCount;
+  SetLength(FCells, RowCount);
+  for var Row := 0 to RowCount - 1 do
+    SetLength(FCells[Row], ColCount);
+end;
+
+function TPowerPointTable.GetRowCount: Integer;
+begin
+  Result := Length(FCells);
+end;
+
+function TPowerPointTable.GetColCount: Integer;
+begin
+  Result := FColCount;
+end;
+
+function TPowerPointTable.GetCellText(Row, Col: Integer): string;
+begin
+  Result := FCells[Row][Col];
+end;
+
+procedure TPowerPointTable.SetCellText(const Row, Col: Integer; const Text: string);
+begin
+  FCells[Row][Col] := Text;
+end;
+
+{ TPowerPointShape }
+
+constructor TPowerPointShape.Create(const Id: Integer; const Name: string; const Kind: TPowerPointShapeKind);
+begin
+  inherited Create;
+  FId := Id;
+  FName := Name;
+  FKind := Kind;
+  FPlaceholderIndex := NoPlaceholder;
+  FParagraphs := TList<IPowerPointParagraph>.Create;
+end;
+
+destructor TPowerPointShape.Destroy;
+begin
+  FParagraphs.Free;
+  inherited;
+end;
+
+function TPowerPointShape.GetId: Integer;
+begin
+  Result := FId;
+end;
+
+function TPowerPointShape.GetName: string;
+begin
+  Result := FName;
+end;
+
+function TPowerPointShape.GetKind: TPowerPointShapeKind;
+begin
+  Result := FKind;
+end;
+
+function TPowerPointShape.GetPlaceholderType: string;
+begin
+  Result := FPlaceholderType;
+end;
+
+function TPowerPointShape.GetPlaceholderIndex: Integer;
+begin
+  Result := FPlaceholderIndex;
+end;
+
+function TPowerPointShape.GetHasGeometry: Boolean;
+begin
+  Result := FHasGeometry;
+end;
+
+function TPowerPointShape.GetBounds: TPowerPointBounds;
+begin
+  Result := FBounds;
+end;
+
+function TPowerPointShape.GetParagraphCount: Integer;
+begin
+  Result := FParagraphs.Count;
+end;
+
+function TPowerPointShape.GetParagraph(Index: Integer): IPowerPointParagraph;
+begin
+  Result := FParagraphs[Index];
+end;
+
+function TPowerPointShape.GetText: string;
+begin
+  var Lines := TList<string>.Create;
+  try
+    for var Paragraph in FParagraphs do
+      Lines.Add(Paragraph.Text);
+
+    Result := string.Join(sLineBreak, Lines.ToArray);
+  finally
+    Lines.Free;
+  end;
+end;
+
+function TPowerPointShape.GetPicture: TPowerPointPicture;
+begin
+  Result := FPicture;
+end;
+
+function TPowerPointShape.GetTable: IPowerPointTable;
+begin
+  Result := FTable;
+end;
+
+function TPowerPointShape.AddParagraph: IPowerPointParagraph;
+begin
+  Result := TPowerPointParagraph.Create;
+  FParagraphs.Add(Result);
+end;
+
+function TPowerPointShape.AddParagraph(const Text: string): IPowerPointParagraph;
+begin
+  Result := AddParagraph;
+  Result.AddRun(Text);
+end;
+
+procedure TPowerPointShape.SetPlaceholder(const PlaceholderType: string; const PlaceholderIndex: Integer);
+begin
+  FPlaceholderType := PlaceholderType;
+  FPlaceholderIndex := PlaceholderIndex;
+end;
+
+procedure TPowerPointShape.SetBounds(const Bounds: TPowerPointBounds);
+begin
+  FBounds := Bounds;
+  FHasGeometry := True;
+end;
+
+procedure TPowerPointShape.SetPicture(const Picture: TPowerPointPicture);
+begin
+  FPicture := Picture;
+end;
+
+procedure TPowerPointShape.SetTable(const Table: IPowerPointTable);
+begin
+  FTable := Table;
+end;
+
 { TPowerPointSlide }
 
 constructor TPowerPointSlide.Create;
 begin
   inherited Create;
   FParagraphs := TList<IPowerPointParagraph>.Create;
+  FShapes := TList<IPowerPointShape>.Create;
 end;
 
 destructor TPowerPointSlide.Destroy;
 begin
+  FShapes.Free;
   FParagraphs.Free;
   inherited;
+end;
+
+function TPowerPointSlide.GetShapeCount: Integer;
+begin
+  Result := FShapes.Count;
+end;
+
+function TPowerPointSlide.GetShape(Index: Integer): IPowerPointShape;
+begin
+  Result := FShapes[Index];
+end;
+
+function TPowerPointSlide.GetNotes: string;
+begin
+  Result := FNotes;
+end;
+
+procedure TPowerPointSlide.SetNotes(const Value: string);
+begin
+  FNotes := Value;
+end;
+
+procedure TPowerPointSlide.AddShape(const Shape: IPowerPointShape);
+begin
+  FShapes.Add(Shape);
+end;
+
+function TPowerPointSlide.NextShapeId: Integer;
+begin
+  Result := FirstAddedShapeId + FShapes.Count;
+end;
+
+function TPowerPointSlide.AddTextBox(const Bounds: TPowerPointBounds; const Text: string): IPowerPointShape;
+begin
+  const Id = NextShapeId;
+  const Shape = TPowerPointShape.Create(Id, Format(ShapeNameFormat, [TextBoxNamePrefix, Id - 1]), TPowerPointShapeKind.Text);
+  Shape.SetBounds(Bounds);
+  Shape.AddParagraph(Text);
+  Result := Shape;
+  FShapes.Add(Result);
+end;
+
+function TPowerPointSlide.AddPicture(const Bounds: TPowerPointBounds; const Picture: TPowerPointPicture): IPowerPointShape;
+begin
+  const Id = NextShapeId;
+  const Shape = TPowerPointShape.Create(Id, Format(ShapeNameFormat, [PictureNamePrefix, Id - 1]), TPowerPointShapeKind.Picture);
+  Shape.SetBounds(Bounds);
+  Shape.SetPicture(Picture);
+  Result := Shape;
+  FShapes.Add(Result);
 end;
 
 function TPowerPointSlide.GetTitle: string;
@@ -288,11 +568,14 @@ constructor TPowerPointContent.Create;
 begin
   inherited Create;
   FSlides := TList<IPowerPointSlide>.Create;
+  FSections := TList<TPowerPointSection>.Create;
   FMetadata.Clear;
+  FSlideSize := TPowerPointSlideSize.Widescreen;
 end;
 
 destructor TPowerPointContent.Destroy;
 begin
+  FSections.Free;
   FSlides.Free;
   inherited;
 end;
@@ -300,7 +583,9 @@ end;
 procedure TPowerPointContent.Clear;
 begin
   FSlides.Clear;
+  FSections.Clear;
   FMetadata.Clear;
+  FSlideSize := TPowerPointSlideSize.Widescreen;
 end;
 
 function TPowerPointContent.AddSlide: IPowerPointSlide;

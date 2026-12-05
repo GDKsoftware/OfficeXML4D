@@ -15,7 +15,21 @@ type
   TParagraphAlignment = (Left, Center, Right, Justify);
   TLineSpacingRule = (Auto, Exact, AtLeast);
   TBorderStyle = (None, Single, Double, Dashed, Dotted, Thick);
+  TWordBodyItemKind = (Paragraph, Table);
   {$SCOPEDENUMS OFF}
+
+  /// <summary>
+  /// Style ids of the paragraph styles the writer defines in styles.xml.
+  /// Assign one to IWordParagraph.StyleId; Heading1 to Heading3 read back
+  /// with outline levels 0 to 2.
+  /// </summary>
+  TWordStyleId = record
+  public const
+    Normal = 'Normal';
+    Heading1 = 'Heading1';
+    Heading2 = 'Heading2';
+    Heading3 = 'Heading3';
+  end;
 
   TLineSpacing = record
     Line: Integer;
@@ -70,6 +84,7 @@ type
   IWordTableCell = interface;
   IWordTable = interface;
   IWordHeaderFooter = interface;
+  IWordBodyItem = interface;
   IWordDocument = interface;
 
   TWordImage = record
@@ -130,6 +145,10 @@ type
     procedure SetLineSpacing(const Value: TLineSpacing);
     function GetIndent: TParagraphIndent;
     procedure SetIndent(const Value: TParagraphIndent);
+    function GetStyleId: string;
+    procedure SetStyleId(const Value: string);
+    function GetOutlineLevel: Integer;
+    function GetListLevel: Integer;
 
     property Text: string read GetText;
     property RunCount: Integer read GetRunCount;
@@ -138,6 +157,27 @@ type
     property Alignment: TParagraphAlignment read GetAlignment write SetAlignment;
     property LineSpacing: TLineSpacing read GetLineSpacing write SetLineSpacing;
     property Indent: TParagraphIndent read GetIndent write SetIndent;
+
+    /// <summary>
+    /// The paragraph style (w:pStyle) as the document names it, for example
+    /// Heading1, or Kop1 in a document from a Dutch Word. Empty for the
+    /// default paragraph style. The writer emits it as w:pStyle.
+    /// </summary>
+    property StyleId: string read GetStyleId write SetStyleId;
+
+    /// <summary>
+    /// The outline level as read: 0 for a level 1 heading, 1 for level 2 and
+    /// so on, -1 for body text. It comes from w:outlineLvl on the paragraph
+    /// or its style chain, or from the built-in heading style the style is.
+    /// Paragraphs built in code report -1 until the document is read back.
+    /// </summary>
+    property OutlineLevel: Integer read GetOutlineLevel;
+
+    /// <summary>
+    /// The list level (w:ilvl) of a list paragraph as read, 0 for the outer
+    /// level.
+    /// </summary>
+    property ListLevel: Integer read GetListLevel;
   end;
 
   IWordTableCell = interface
@@ -177,6 +217,21 @@ type
     property Text: string read GetText write SetText;
   end;
 
+  /// <summary>
+  /// One top-level element of the document body: a paragraph or a table.
+  /// Paragraph is nil for a table item and Table is nil for a paragraph item.
+  /// </summary>
+  IWordBodyItem = interface
+    ['{A1B2C3D4-7777-8888-9999-000011112222}']
+    function GetKind: TWordBodyItemKind;
+    function GetParagraph: IWordParagraph;
+    function GetTable: IWordTable;
+
+    property Kind: TWordBodyItemKind read GetKind;
+    property Paragraph: IWordParagraph read GetParagraph;
+    property Table: IWordTable read GetTable;
+  end;
+
   IWordDocument = interface
     ['{A1B2C3D4-3333-4444-5555-666677778888}']
     procedure LoadFromFile(const FileName: string);
@@ -201,6 +256,15 @@ type
     property Paragraphs[Index: Integer]: IWordParagraph read GetParagraph;
     property TableCount: Integer read GetTableCount;
     property Tables[Index: Integer]: IWordTable read GetTable;
+
+    function GetBody: TArray<IWordBodyItem>;
+
+    /// <summary>
+    /// The paragraphs and tables of the body in document order. The
+    /// paragraphs inside table cells belong to their table and are neither
+    /// here nor in Paragraphs; the cell text is in the table's cells.
+    /// </summary>
+    property Body: TArray<IWordBodyItem> read GetBody;
 
     function GetPageOrientation: TPageOrientation;
     procedure SetPageOrientation(const Value: TPageOrientation);

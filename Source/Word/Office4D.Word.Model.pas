@@ -41,6 +41,9 @@ type
     function GetImage: TWordImage;
     function HasImage: Boolean;
     procedure AddImage(const AData: TBytes; const AExtension: string; AWidthPx, AHeightPx: Integer);
+
+    /// Not part of IWordRun: a reader sets an image it read with its size in EMU.
+    procedure SetImage(const Image: TWordImage);
   end;
 
   TWordParagraph = class(TInterfacedObject, IWordParagraph)
@@ -50,6 +53,9 @@ type
     FAlignment: TParagraphAlignment;
     FLineSpacing: TLineSpacing;
     FIndent: TParagraphIndent;
+    FStyleId: string;
+    FOutlineLevel: Integer;
+    FListLevel: Integer;
   public
     constructor Create;
     destructor Destroy; override;
@@ -69,6 +75,15 @@ type
     procedure SetLineSpacing(const Value: TLineSpacing);
     function GetIndent: TParagraphIndent;
     procedure SetIndent(const Value: TParagraphIndent);
+    function GetStyleId: string;
+    procedure SetStyleId(const Value: string);
+    function GetOutlineLevel: Integer;
+    function GetListLevel: Integer;
+
+    /// Not part of IWordParagraph: what a reader resolves through the styles.
+    procedure SetOutlineLevel(const Value: Integer);
+    procedure SetListLevel(const Value: Integer);
+    function AddImageRun(const Image: TWordImage): IWordRun;
   end;
 
   TWordTableCell = class(TInterfacedObject, IWordTableCell)
@@ -115,6 +130,20 @@ type
     procedure SetText(const Value: string);
   end;
 
+  TWordBodyItem = class(TInterfacedObject, IWordBodyItem)
+  private
+    FKind: TWordBodyItemKind;
+    FParagraph: IWordParagraph;
+    FTable: IWordTable;
+  public
+    class function ForParagraph(const Paragraph: IWordParagraph): IWordBodyItem; static;
+    class function ForTable(const Table: IWordTable): IWordBodyItem; static;
+
+    function GetKind: TWordBodyItemKind;
+    function GetParagraph: IWordParagraph;
+    function GetTable: IWordTable;
+  end;
+
   /// <summary>
   /// Everything a Word document holds: what a reader fills and a writer emits.
   /// Keeping it in one object lets the reader and the writer work on a document
@@ -124,6 +153,7 @@ type
   private
     FParagraphs: TList<IWordParagraph>;
     FTables: TList<IWordTable>;
+    FBody: TList<IWordBodyItem>;
     FMetadata: TDocumentMetadata;
     FHeader: IWordHeaderFooter;
     FFooter: IWordHeaderFooter;
@@ -135,8 +165,15 @@ type
 
     procedure Clear;
 
+    /// Adds Paragraph to Paragraphs and, in document order, to Body.
+    procedure AddParagraph(const Paragraph: IWordParagraph);
+
+    /// Adds Table to Tables and, in document order, to Body.
+    procedure AddTable(const Table: IWordTable);
+
     property Paragraphs: TList<IWordParagraph> read FParagraphs;
     property Tables: TList<IWordTable> read FTables;
+    property Body: TList<IWordBodyItem> read FBody;
     property Metadata: TDocumentMetadata read FMetadata write FMetadata;
     property Header: IWordHeaderFooter read FHeader;
     property Footer: IWordHeaderFooter read FFooter;
@@ -148,6 +185,7 @@ implementation
 
 const
   EmuPerPixel = 9525;
+  BodyTextOutlineLevel = -1;
 
 { TWordRun }
 
@@ -248,12 +286,20 @@ begin
   FText := '';
 end;
 
+procedure TWordRun.SetImage(const Image: TWordImage);
+begin
+  FImage := Image;
+  FHasImage := True;
+  FText := '';
+end;
+
 { TWordParagraph }
 
 constructor TWordParagraph.Create;
 begin
   inherited Create;
   FRuns := TList<IWordRun>.Create;
+  FOutlineLevel := BodyTextOutlineLevel;
 end;
 
 destructor TWordParagraph.Destroy;
@@ -346,6 +392,44 @@ end;
 procedure TWordParagraph.SetIndent(const Value: TParagraphIndent);
 begin
   FIndent := Value;
+end;
+
+function TWordParagraph.GetStyleId: string;
+begin
+  Result := FStyleId;
+end;
+
+procedure TWordParagraph.SetStyleId(const Value: string);
+begin
+  FStyleId := Value;
+end;
+
+function TWordParagraph.GetOutlineLevel: Integer;
+begin
+  Result := FOutlineLevel;
+end;
+
+procedure TWordParagraph.SetOutlineLevel(const Value: Integer);
+begin
+  FOutlineLevel := Value;
+end;
+
+function TWordParagraph.GetListLevel: Integer;
+begin
+  Result := FListLevel;
+end;
+
+procedure TWordParagraph.SetListLevel(const Value: Integer);
+begin
+  FListLevel := Value;
+end;
+
+function TWordParagraph.AddImageRun(const Image: TWordImage): IWordRun;
+begin
+  const Run = TWordRun.Create;
+  Run.SetImage(Image);
+  FRuns.Add(Run);
+  Result := Run;
 end;
 
 { TWordTableCell }
@@ -459,6 +543,39 @@ begin
   FText := Value;
 end;
 
+{ TWordBodyItem }
+
+class function TWordBodyItem.ForParagraph(const Paragraph: IWordParagraph): IWordBodyItem;
+begin
+  const Item = TWordBodyItem.Create;
+  Item.FKind := TWordBodyItemKind.Paragraph;
+  Item.FParagraph := Paragraph;
+  Result := Item;
+end;
+
+class function TWordBodyItem.ForTable(const Table: IWordTable): IWordBodyItem;
+begin
+  const Item = TWordBodyItem.Create;
+  Item.FKind := TWordBodyItemKind.Table;
+  Item.FTable := Table;
+  Result := Item;
+end;
+
+function TWordBodyItem.GetKind: TWordBodyItemKind;
+begin
+  Result := FKind;
+end;
+
+function TWordBodyItem.GetParagraph: IWordParagraph;
+begin
+  Result := FParagraph;
+end;
+
+function TWordBodyItem.GetTable: IWordTable;
+begin
+  Result := FTable;
+end;
+
 { TWordDocumentContent }
 
 constructor TWordDocumentContent.Create;
@@ -466,6 +583,7 @@ begin
   inherited Create;
   FParagraphs := TList<IWordParagraph>.Create;
   FTables := TList<IWordTable>.Create;
+  FBody := TList<IWordBodyItem>.Create;
   FMetadata.Clear;
   FHeader := TWordHeaderFooter.Create;
   FFooter := TWordHeaderFooter.Create;
@@ -473,6 +591,7 @@ end;
 
 destructor TWordDocumentContent.Destroy;
 begin
+  FBody.Free;
   FTables.Free;
   FParagraphs.Free;
   inherited;
@@ -480,11 +599,24 @@ end;
 
 procedure TWordDocumentContent.Clear;
 begin
+  FBody.Clear;
   FParagraphs.Clear;
   FTables.Clear;
   FMetadata.Clear;
   FHeader.Text := '';
   FFooter.Text := '';
+end;
+
+procedure TWordDocumentContent.AddParagraph(const Paragraph: IWordParagraph);
+begin
+  FParagraphs.Add(Paragraph);
+  FBody.Add(TWordBodyItem.ForParagraph(Paragraph));
+end;
+
+procedure TWordDocumentContent.AddTable(const Table: IWordTable);
+begin
+  FTables.Add(Table);
+  FBody.Add(TWordBodyItem.ForTable(Table));
 end;
 
 end.

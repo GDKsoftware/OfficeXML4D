@@ -19,6 +19,8 @@ uses
   Office4D.Metadata in '..\..\Source\Common\Office4D.Metadata.pas',
   Office4D.Word in '..\..\Source\Word\Office4D.Word.pas',
   Office4D.Word.Model in '..\..\Source\Word\Office4D.Word.Model.pas',
+  Office4D.Word.Styles in '..\..\Source\Word\Office4D.Word.Styles.pas',
+  Office4D.Word.Numbering in '..\..\Source\Word\Office4D.Word.Numbering.pas',
   Office4D.Word.Reader in '..\..\Source\Word\Office4D.Word.Reader.pas',
   Office4D.Word.Writer in '..\..\Source\Word\Office4D.Word.Writer.pas',
   Office4D.Word.Document in '..\..\Source\Word\Office4D.Word.Document.pas',
@@ -32,6 +34,7 @@ uses
   Office4D.PowerPoint.Reader in '..\..\Source\PowerPoint\Office4D.PowerPoint.Reader.pas',
   Office4D.PowerPoint.Writer in '..\..\Source\PowerPoint\Office4D.PowerPoint.Writer.pas',
   Office4D.PowerPoint.Presentation in '..\..\Source\PowerPoint\Office4D.PowerPoint.Presentation.pas',
+  Office4D.PowerPoint.SlideHtml in '..\..\Source\PowerPoint\Office4D.PowerPoint.SlideHtml.pas',
   Office4D.Tests.Samples in 'Office4D.Tests.Samples.pas',
   Office4D.Tests.PackageBuilder in 'Office4D.Tests.PackageBuilder.pas',
   Office4D.Tests.Package in 'Office4D.Tests.Package.pas',
@@ -59,7 +62,12 @@ uses
   Office4D.Tests.Excel.InlineStrings in 'Office4D.Tests.Excel.InlineStrings.pas',
   Office4D.Tests.Excel.XmlShape in 'Office4D.Tests.Excel.XmlShape.pas',
   Office4D.Tests.Word.XmlShape in 'Office4D.Tests.Word.XmlShape.pas',
-  Office4D.Tests.PowerPoint.XmlShape in 'Office4D.Tests.PowerPoint.XmlShape.pas';
+  Office4D.Tests.PowerPoint.XmlShape in 'Office4D.Tests.PowerPoint.XmlShape.pas',
+  Office4D.Tests.Word.Sample in 'Office4D.Tests.Word.Sample.pas',
+  Office4D.Tests.Word.Structure in 'Office4D.Tests.Word.Structure.pas',
+  Office4D.Tests.PowerPoint.Sample in 'Office4D.Tests.PowerPoint.Sample.pas',
+  Office4D.Tests.PowerPoint.Shapes in 'Office4D.Tests.PowerPoint.Shapes.pas',
+  Office4D.Tests.PowerPoint.SlideHtml in 'Office4D.Tests.PowerPoint.SlideHtml.pas';
 
 var
   Runner: ITestRunner;

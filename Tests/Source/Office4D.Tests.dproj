@@ -151,6 +151,8 @@
         <DCCReference Include="..\..\Source\Common\Office4D.Metadata.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Model.pas"/>
+        <DCCReference Include="..\..\Source\Word\Office4D.Word.Styles.pas"/>
+        <DCCReference Include="..\..\Source\Word\Office4D.Word.Numbering.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Reader.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Writer.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Document.pas"/>
@@ -164,6 +166,7 @@
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Reader.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Writer.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Presentation.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.SlideHtml.pas"/>
         <DCCReference Include="Office4D.Tests.Samples.pas"/>
         <DCCReference Include="Office4D.Tests.PackageBuilder.pas"/>
         <DCCReference Include="Office4D.Tests.Package.pas"/>
@@ -187,6 +190,11 @@
         <DCCReference Include="Office4D.Tests.Excel.XmlShape.pas"/>
         <DCCReference Include="Office4D.Tests.Word.XmlShape.pas"/>
         <DCCReference Include="Office4D.Tests.PowerPoint.XmlShape.pas"/>
+        <DCCReference Include="Office4D.Tests.Word.Sample.pas"/>
+        <DCCReference Include="Office4D.Tests.Word.Structure.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.Sample.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.Shapes.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.SlideHtml.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.Notes.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.RemoveSheet.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.ClearColumnRow.pas"/>

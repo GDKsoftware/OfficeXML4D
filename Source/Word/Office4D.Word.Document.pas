@@ -43,6 +43,8 @@ type
     function GetTable(Index: Integer): IWordTable;
     function AddTable(const Rows, Cols: Integer): IWordTable;
 
+    function GetBody: TArray<IWordBodyItem>;
+
     function GetPageOrientation: TPageOrientation;
     procedure SetPageOrientation(const Value: TPageOrientation);
     function GetPageMargins: TPageMargins;
@@ -168,9 +170,8 @@ end;
 
 function TWordDocument.AddParagraph: IWordParagraph;
 begin
-  var Para := TWordParagraph.Create;
-  FContent.Paragraphs.Add(Para);
-  Result := Para;
+  Result := TWordParagraph.Create;
+  FContent.AddParagraph(Result);
 end;
 
 function TWordDocument.GetTableCount: Integer;
@@ -185,9 +186,13 @@ end;
 
 function TWordDocument.AddTable(const Rows, Cols: Integer): IWordTable;
 begin
-  var Table := TWordTable.Create(Rows, Cols);
-  FContent.Tables.Add(Table);
-  Result := Table;
+  Result := TWordTable.Create(Rows, Cols);
+  FContent.AddTable(Result);
+end;
+
+function TWordDocument.GetBody: TArray<IWordBodyItem>;
+begin
+  Result := FContent.Body.ToArray;
 end;
 
 function TWordDocument.GetPageOrientation: TPageOrientation;

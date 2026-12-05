@@ -23,7 +23,7 @@ Pure Delphi library for reading and writing Microsoft Office Open XML documents 
 |--------|-----------|------|-------|
 | Word | .docx | Yes | Yes |
 | Excel | .xlsx | Yes | Yes |
-| PowerPoint | .pptx | Text extraction | Yes (basic) |
+| PowerPoint | .pptx | Text, shapes, tables, pictures, notes, sections | Yes (basic) |
 
 ## Installation
 
@@ -57,6 +57,44 @@ begin
     WriteLn(Doc.Paragraphs[I].Text);
 end;
 ```
+
+### Reading Word Document Structure
+
+`Body` lists the paragraphs and tables of a document in document order. The paragraphs inside table cells belong to their table: they are not in `Body` or `Paragraphs`, and their text is in the cells.
+
+Every paragraph knows its style and outline level. The outline level comes from `w:outlineLvl` on the paragraph or its style chain (`basedOn`), and otherwise from the built-in heading style the paragraph uses. Style ids differ per Word language (a Dutch Word writes `Kop1` where an English Word writes `Heading1`), but the outline level does not: 0 is a level 1 heading, 1 a level 2 heading, -1 body text.
+
+List paragraphs report their kind through `word/numbering.xml`: a `bullet` number format is `TListStyle.Bullet`, any other format `TListStyle.Numbered`. `ListLevel` is the list's `ilvl`. A run that holds a picture has `HasImage`, with the bytes, the extension and the size in EMU in `Image`.
+
+```pascal
+uses
+  Office4D.Word;
+
+begin
+  var Doc := TWordDocumentFactory.CreateDocument;
+  Doc.LoadFromFile('book.docx');
+
+  for var Item in Doc.Body do
+  begin
+    case Item.Kind of
+      TWordBodyItemKind.Paragraph:
+        begin
+          var Para := Item.Paragraph;
+          if Para.OutlineLevel = 0 then
+            WriteLn('# ' + Para.Text)
+          else if Para.ListStyle = TListStyle.Bullet then
+            WriteLn('- ' + Para.Text)
+          else
+            WriteLn(Para.Text);
+        end;
+      TWordBodyItemKind.Table:
+        WriteLn(Format('Table of %d rows', [Item.Table.RowCount]));
+    end;
+  end;
+end;
+```
+
+To write headings, set `StyleId` to `TWordStyleId.Heading1`, `Heading2` or `Heading3`. The writer then adds a `styles.xml` that defines Normal and the three heading styles with their outline levels.
 
 ### Creating Word Documents
 
@@ -381,8 +419,10 @@ Examples/      - Demo application
 - Font formatting: name, size, color
 - Paragraph alignment: left, center, right, justify
 - Hyperlinks
-- Bullet and numbered lists
-- Tables
+- Bullet and numbered lists, read through `numbering.xml`
+- Tables, read in document order next to the paragraphs (`Body`)
+- Paragraph styles and outline levels through `styles.xml`, in any Word language
+- Inline pictures, read with their bytes
 - Headers and footers
 - Page orientation and margins
 - Metadata (author, title, dates)
@@ -415,6 +455,11 @@ Examples/      - Demo application
 - Bullet lists with indent levels
 - Run formatting: bold, italic, underline, font name, size, color
 - Reading text back from presentations (title, paragraphs, formatting)
+- Shapes in reading order, with grouped shapes mapped to slide coordinates
+- Table text, pictures with their bytes and position, speaker notes
+- Sections and slide size
+- Text boxes and pictures at an explicit position when writing
+- A slide as a 1920 x 1080 HTML page (`TPowerPointSlideHtml`)
 - Metadata (author, title, dates)
 
 ```pascal
@@ -425,6 +470,48 @@ var Slide := Presentation.AddSlide('Quarterly Report');
 var Bullet := Slide.AddParagraph('Revenue up 12%');
 Bullet.Bullet := True;
 Presentation.SaveToFile('report.pptx');
+```
+
+### Reading Slides
+
+`Shapes` lists every shape of a slide in reading order: the order of the shape tree, which is what PowerPoint's Reading Order pane shows and a screen reader follows. The shapes of a group stand in the group's place, with their bounds mapped through the group transform to slide coordinates. Bounds are in EMU (914400 per inch). A placeholder that takes its position from the slide layout has `HasGeometry = False`.
+
+```pascal
+uses
+  Office4D.PowerPoint;
+
+begin
+  var Deck := TPowerPointPresentationFactory.CreatePresentation;
+  Deck.LoadFromFile('talk.pptx');
+
+  for var SectionIndex := 0 to Deck.SectionCount - 1 do
+    WriteLn(Format('%s starts at slide %d', [Deck.Sections[SectionIndex].Name,
+                                             Deck.Sections[SectionIndex].FirstSlideIndex + 1]));
+
+  var Slide := Deck.Slides[0];
+  for var ShapeIndex := 0 to Slide.ShapeCount - 1 do
+  begin
+    var Shape := Slide.Shapes[ShapeIndex];
+    case Shape.Kind of
+      TPowerPointShapeKind.Text: WriteLn(Shape.Text);
+      TPowerPointShapeKind.Table: WriteLn(Shape.Table.CellText[0, 0]);
+      TPowerPointShapeKind.Picture: TFile.WriteAllBytes('picture.' + Shape.Picture.Extension, Shape.Picture.Data);
+    end;
+  end;
+  WriteLn('Notes: ' + Slide.Notes);
+end;
+```
+
+### Rendering a Slide as HTML
+
+`TPowerPointSlideHtml.Render` turns a slide into a self-contained HTML document of 1920 x 1080 pixels, which a headless browser can turn into an image. The slide is scaled to fit and centred, so a 4:3 slide gets bars left and right. Shapes that state their own position are placed: text with its run formatting, pictures as data URIs and tables as HTML tables. Placeholders that take their position from the layout are left out.
+
+```pascal
+uses
+  Office4D.PowerPoint,
+  Office4D.PowerPoint.SlideHtml;
+
+TFile.WriteAllText('slide1.html', TPowerPointSlideHtml.Render(Deck, 0), TEncoding.UTF8);
 ```
 
 ## Requirements

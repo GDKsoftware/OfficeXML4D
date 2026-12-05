@@ -28,6 +28,11 @@ type
     function GetPartStream(const PartName: string): TStream;
     function GetPartContent(const PartName: string): string;
 
+    /// <summary>
+    /// The bytes of a part as stored, for binary parts such as media.
+    /// </summary>
+    function GetPartBytes(const PartName: string): TBytes;
+
     property FileName: string read FFileName;
     property IsOpen: Boolean read FIsOpen;
   end;
@@ -150,6 +155,17 @@ begin
   end;
 
   raise EPartNotFound.CreateFmt('Part not found in package: %s', [PartName]);
+end;
+
+function TOXMLPackage.GetPartBytes(const PartName: string): TBytes;
+begin
+  const Stream = GetPartStream(PartName);
+  try
+    Result := (Stream as TBytesStream).Bytes;
+    SetLength(Result, Stream.Size);
+  finally
+    Stream.Free;
+  end;
 end;
 
 function TOXMLPackage.GetPartContent(const PartName: string): string;

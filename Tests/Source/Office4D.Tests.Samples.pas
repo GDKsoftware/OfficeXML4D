@@ -18,17 +18,19 @@ implementation
 
 function TOffice4DTests.GetSamplesPath: string;
 begin
-  Result := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\..\..\Samples'));
+  const ExeFolder = TPath.GetDirectoryName(ParamStr(0));
+  const RelativeSamples = string.Join(TPath.DirectorySeparatorChar, ['..', '..', '..', 'Samples']);
+  Result := TPath.GetFullPath(TPath.Combine(ExeFolder, RelativeSamples));
 end;
 
 function TOffice4DTests.GetWordSamplePath: string;
 begin
-  Result := TPath.Combine(GetSamplesPath, 'Word\simple_word.docx');
+  Result := TPath.Combine(TPath.Combine(GetSamplesPath, 'Word'), 'simple_word.docx');
 end;
 
 function TOffice4DTests.GetExcelSamplePath: string;
 begin
-  Result := TPath.Combine(GetSamplesPath, 'Excel\excel.xlsx');
+  Result := TPath.Combine(TPath.Combine(GetSamplesPath, 'Excel'), 'excel.xlsx');
 end;
 
 end.

@@ -334,7 +334,7 @@ end;
 
 procedure TExcelXmlShapeTests.LoadFromFile_OpenpyxlWorkbook_ReadsSheetsValuesAndStyles;
 begin
-  FWorkbook.LoadFromFile(TPath.Combine(GetSamplesPath, 'Excel\openpyxl.xlsx'));
+  FWorkbook.LoadFromFile(TPath.Combine(TPath.Combine(GetSamplesPath, 'Excel'), 'openpyxl.xlsx'));
 
   const Sales = FWorkbook.Sheets[0];
   const Archive = FWorkbook.Sheets[1];

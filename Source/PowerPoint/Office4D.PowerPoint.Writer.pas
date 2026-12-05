@@ -27,9 +27,17 @@ type
     function GenerateSlideLayoutRelsXml: string;
     function GenerateThemeXml: string;
     function GenerateSlideXml(const Slide: IPowerPointSlide): string;
-    function GenerateSlideRelsXml: string;
+    function GenerateSlideRelsXml(const Slide: IPowerPointSlide; const FirstMediaNumber: Integer): string;
     function GenerateParagraphXml(const Paragraph: IPowerPointParagraph): string;
     function GenerateRunXml(const Run: IPowerPointRun): string;
+    function GenerateShapeXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
+    function GenerateTextBoxXml(const Shape: IPowerPointShape): string;
+    function GeneratePictureXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
+    function GenerateTransformXml(const Bounds: TPowerPointBounds): string;
+    function GenerateImageDefaultsXml: string;
+    function PicturesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>;
+    class function MediaName(const MediaNumber: Integer; const Picture: TPowerPointPicture): string; static;
+    class function ImageContentType(const Extension: string): string; static;
   public
     constructor Create(const Content: TPowerPointContent);
 
@@ -40,6 +48,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.Generics.Collections,
   Office4D.Types,
   Office4D.Xml;
 
@@ -61,8 +70,14 @@ const
   PartTheme = 'ppt/theme/theme1.xml';
   PartPptPrefix = 'ppt/';
 
+  RelTypeImage = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
+
   SlideXmlnsAttrs = ' xmlns:a="' + DrawingMLNs + '" xmlns:r="' + NsOfficeDocumentRelationships + '" xmlns:p="' + PresentationMLNs + '"';
   BulletChar = '&#8226;';
+
+  /// rId1 of a slide is its layout; the pictures follow from rId2.
+  FirstPictureRelId = 2;
+  MediaFolder = 'media/';
 
 { TPowerPointWriter }
 
@@ -84,11 +99,19 @@ begin
   Zip.Add(TEncoding.UTF8.GetBytes(GenerateSlideLayoutRelsXml), PartSlideLayoutRels);
   Zip.Add(TEncoding.UTF8.GetBytes(GenerateThemeXml), PartTheme);
 
+  var MediaNumber := 1;
   for var I := 0 to FContent.Slides.Count - 1 do
   begin
+    const Slide = FContent.Slides[I];
     const SlideName = 'slide' + IntToStr(I + 1);
-    Zip.Add(TEncoding.UTF8.GetBytes(GenerateSlideXml(FContent.Slides[I])), PartPptPrefix + 'slides/' + SlideName + '.xml');
-    Zip.Add(TEncoding.UTF8.GetBytes(GenerateSlideRelsXml), PartPptPrefix + 'slides/_rels/' + SlideName + '.xml.rels');
+    Zip.Add(TEncoding.UTF8.GetBytes(GenerateSlideXml(Slide)), PartPptPrefix + 'slides/' + SlideName + '.xml');
+    Zip.Add(TEncoding.UTF8.GetBytes(GenerateSlideRelsXml(Slide, MediaNumber)), PartPptPrefix + 'slides/_rels/' + SlideName + '.xml.rels');
+
+    for var Picture in PicturesOf(Slide) do
+    begin
+      Zip.Add(Picture.Picture.Data, PartPptPrefix + MediaFolder + MediaName(MediaNumber, Picture.Picture));
+      Inc(MediaNumber);
+    end;
   end;
 end;
 
@@ -100,6 +123,7 @@ begin
     SB.Append('<Types xmlns="' + NsContentTypes + '">');
     SB.Append('<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>');
     SB.Append('<Default Extension="xml" ContentType="application/xml"/>');
+    SB.Append(GenerateImageDefaultsXml);
     SB.Append('<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>');
     SB.Append('<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>');
     SB.Append('<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>');
@@ -135,7 +159,7 @@ begin
         SB.Append('<p:sldId id="' + IntToStr(256 + I) + '" r:id="rId' + IntToStr(2 + I) + '"/>');
       SB.Append('</p:sldIdLst>');
     end;
-    SB.Append('<p:sldSz cx="12192000" cy="6858000"/>');
+    SB.Append(Format('<p:sldSz cx="%d" cy="%d"/>', [FContent.SlideSize.Width, FContent.SlideSize.Height]));
     SB.Append('<p:notesSz cx="6858000" cy="9144000"/>');
     SB.Append('</p:presentation>');
     Result := SB.ToString;
@@ -307,6 +331,15 @@ begin
       SB.Append('</p:sp>');
     end;
 
+    var PictureRelId := FirstPictureRelId;
+    for var ShapeIndex := 0 to Slide.ShapeCount - 1 do
+    begin
+      const Shape = Slide.Shapes[ShapeIndex];
+      SB.Append(GenerateShapeXml(Shape, PictureRelId));
+      if Shape.Kind = TPowerPointShapeKind.Picture then
+        Inc(PictureRelId);
+    end;
+
     SB.Append('</p:spTree>');
     SB.Append('</p:cSld>');
     SB.Append('<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>');
@@ -317,12 +350,121 @@ begin
   end;
 end;
 
-function TPowerPointWriter.GenerateSlideRelsXml: string;
+function TPowerPointWriter.GenerateSlideRelsXml(const Slide: IPowerPointSlide; const FirstMediaNumber: Integer): string;
 begin
+  var PictureRels := '';
+  var RelId := FirstPictureRelId;
+  var MediaNumber := FirstMediaNumber;
+  for var Picture in PicturesOf(Slide) do
+  begin
+    PictureRels := PictureRels +
+      Format('<Relationship Id="rId%d" Type="%s" Target="../%s%s"/>',
+             [RelId, RelTypeImage, MediaFolder, MediaName(MediaNumber, Picture.Picture)]);
+    Inc(RelId);
+    Inc(MediaNumber);
+  end;
+
   Result := XmlDeclaration +
     '<Relationships xmlns="' + NsPackageRelationships + '">' +
     '<Relationship Id="rId1" Type="' + RelTypeSlideLayout + '" Target="../slideLayouts/slideLayout1.xml"/>' +
+    PictureRels +
     '</Relationships>';
+end;
+
+function TPowerPointWriter.PicturesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>;
+begin
+  Result := [];
+  for var ShapeIndex := 0 to Slide.ShapeCount - 1 do
+  begin
+    const Shape = Slide.Shapes[ShapeIndex];
+    if Shape.Kind = TPowerPointShapeKind.Picture then
+      Result := Result + [Shape];
+  end;
+end;
+
+class function TPowerPointWriter.MediaName(const MediaNumber: Integer; const Picture: TPowerPointPicture): string;
+begin
+  Result := Format('image%d.%s', [MediaNumber, Picture.Extension.ToLower]);
+end;
+
+class function TPowerPointWriter.ImageContentType(const Extension: string): string;
+begin
+  const Lower = Extension.ToLower;
+  if (Lower = 'jpg') or (Lower = 'jpeg') then
+    Result := 'image/jpeg'
+  else if Lower = 'gif' then
+    Result := 'image/gif'
+  else if Lower = 'bmp' then
+    Result := 'image/bmp'
+  else if Lower = 'svg' then
+    Result := 'image/svg+xml'
+  else
+    Result := 'image/png';
+end;
+
+function TPowerPointWriter.GenerateImageDefaultsXml: string;
+begin
+  var Extensions := TList<string>.Create;
+  try
+    for var Slide in FContent.Slides do
+    begin
+      for var Picture in PicturesOf(Slide) do
+      begin
+        const Extension = Picture.Picture.Extension.ToLower;
+        if not Extensions.Contains(Extension) then
+          Extensions.Add(Extension);
+      end;
+    end;
+
+    Result := '';
+    for var Extension in Extensions do
+      Result := Result + Format('<Default Extension="%s" ContentType="%s"/>', [Extension, ImageContentType(Extension)]);
+  finally
+    Extensions.Free;
+  end;
+end;
+
+function TPowerPointWriter.GenerateShapeXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
+begin
+  case Shape.Kind of
+    TPowerPointShapeKind.Text    : Result := GenerateTextBoxXml(Shape);
+    TPowerPointShapeKind.Picture : Result := GeneratePictureXml(Shape, PictureRelId);
+  else
+    raise ENotSupportedException.CreateFmt('Writing a shape of kind %d is not supported', [Ord(Shape.Kind)]);
+  end;
+end;
+
+function TPowerPointWriter.GenerateTextBoxXml(const Shape: IPowerPointShape): string;
+begin
+  var Paragraphs := '';
+  for var ParagraphIndex := 0 to Shape.ParagraphCount - 1 do
+    Paragraphs := Paragraphs + GenerateParagraphXml(Shape.Paragraphs[ParagraphIndex]);
+
+  Result :=
+    '<p:sp>' +
+    Format('<p:nvSpPr><p:cNvPr id="%d" name="%s"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>',
+           [Shape.Id, TXml.Escape(Shape.Name)]) +
+    '<p:spPr>' + GenerateTransformXml(Shape.Bounds) +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>' +
+    '<p:txBody><a:bodyPr wrap="square" rtlCol="0"/><a:lstStyle/>' + Paragraphs + '</p:txBody>' +
+    '</p:sp>';
+end;
+
+function TPowerPointWriter.GeneratePictureXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
+begin
+  Result :=
+    '<p:pic>' +
+    Format('<p:nvPicPr><p:cNvPr id="%d" name="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>',
+           [Shape.Id, TXml.Escape(Shape.Name)]) +
+    Format('<p:blipFill><a:blip r:embed="rId%d"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>', [PictureRelId]) +
+    '<p:spPr>' + GenerateTransformXml(Shape.Bounds) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+    '</p:pic>';
+end;
+
+function TPowerPointWriter.GenerateTransformXml(const Bounds: TPowerPointBounds): string;
+begin
+  Result := Format('<a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>',
+                   [Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height]);
 end;
 
 function TPowerPointWriter.GenerateParagraphXml(const Paragraph: IPowerPointParagraph): string;

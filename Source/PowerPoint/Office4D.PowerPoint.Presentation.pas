@@ -28,6 +28,10 @@ type
     function GetMetadata: TDocumentMetadata;
     function GetSlideCount: Integer;
     function GetSlide(Index: Integer): IPowerPointSlide;
+    function GetSlideSize: TPowerPointSlideSize;
+    procedure SetSlideSize(const Value: TPowerPointSlideSize);
+    function GetSectionCount: Integer;
+    function GetSection(Index: Integer): TPowerPointSection;
   public
     constructor Create;
     destructor Destroy; override;
@@ -83,6 +87,26 @@ end;
 function TPowerPointPresentation.GetSlide(Index: Integer): IPowerPointSlide;
 begin
   Result := FContent.Slides[Index];
+end;
+
+function TPowerPointPresentation.GetSlideSize: TPowerPointSlideSize;
+begin
+  Result := FContent.SlideSize;
+end;
+
+procedure TPowerPointPresentation.SetSlideSize(const Value: TPowerPointSlideSize);
+begin
+  FContent.SlideSize := Value;
+end;
+
+function TPowerPointPresentation.GetSectionCount: Integer;
+begin
+  Result := FContent.Sections.Count;
+end;
+
+function TPowerPointPresentation.GetSection(Index: Integer): TPowerPointSection;
+begin
+  Result := FContent.Sections[Index];
 end;
 
 function TPowerPointPresentation.GetText: string;
