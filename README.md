@@ -474,7 +474,7 @@ Presentation.SaveToFile('report.pptx');
 
 ### Reading Slides
 
-`Shapes` lists every shape of a slide in reading order: the order of the shape tree, which is what PowerPoint's Reading Order pane shows and a screen reader follows. The shapes of a group stand in the group's place, with their bounds mapped through the group transform to slide coordinates. Bounds are in EMU (914400 per inch). A placeholder that takes its position from the slide layout has `HasGeometry = False`.
+`Shapes` lists every shape of a slide in reading order: the order of the shape tree, which is what PowerPoint's Reading Order pane shows and a screen reader follows. The shapes of a group stand in the group's place, with their bounds mapped through the group transform to slide coordinates. Bounds are in EMU (914400 per inch). A placeholder that takes its position from the slide layout has `HasGeometry = False`. A line break inside a paragraph (`a:br`, Shift+Enter in PowerPoint) is read as a line break in the text. Saving a presentation writes each slide's title and body plus the shapes added with `AddTextBox` and `AddPicture`; shapes that were read are not written a second time.
 
 ```pascal
 uses
@@ -504,7 +504,7 @@ end;
 
 ### Rendering a Slide as HTML
 
-`TPowerPointSlideHtml.Render` turns a slide into a self-contained HTML document of 1920 x 1080 pixels, which a headless browser can turn into an image. The slide is scaled to fit and centred, so a 4:3 slide gets bars left and right. Shapes that state their own position are placed: text with its run formatting, pictures as data URIs and tables as HTML tables. Placeholders that take their position from the layout are left out.
+`TPowerPointSlideHtml.Render` turns a slide into a self-contained HTML document of 1920 x 1080 pixels, which a headless browser can turn into an image. The slide is scaled to fit and centred, so a 4:3 slide gets bars left and right. Shapes that state their own position are placed: text with its run formatting (a colour only as six hex digits, a font name only when it holds letters, digits, spaces, hyphens and underscores), pictures as data URIs and tables as HTML tables. Placeholders that take their position from the layout are left out.
 
 ```pascal
 uses

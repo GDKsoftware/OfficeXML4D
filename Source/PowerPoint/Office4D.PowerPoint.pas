@@ -207,8 +207,9 @@ type
     /// As read: every shape of the slide in reading order, which is the order
     /// of the shape tree (what PowerPoint's Reading Order pane shows and a
     /// screen reader follows), with grouped shapes in their group's place.
-    /// For a slide built in code: the shapes added with AddTextBox and
-    /// AddPicture, which the writer places after the title and the body.
+    /// Shapes added with AddTextBox and AddPicture come after them.
+    /// Saving writes the title, the body and the added shapes only; shapes
+    /// that were read are not written a second time.
     /// </summary>
     property ShapeCount: Integer read GetShapeCount;
     property Shapes[Index: Integer]: IPowerPointShape read GetShape;

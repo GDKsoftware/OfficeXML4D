@@ -30,12 +30,14 @@ type
     function GenerateSlideRelsXml(const Slide: IPowerPointSlide; const FirstMediaNumber: Integer): string;
     function GenerateParagraphXml(const Paragraph: IPowerPointParagraph): string;
     function GenerateRunXml(const Run: IPowerPointRun): string;
+    class function GenerateTextRunsXml(const RunPropertiesXml, Text: string): string; static;
     function GenerateShapeXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
     function GenerateTextBoxXml(const Shape: IPowerPointShape): string;
     function GeneratePictureXml(const Shape: IPowerPointShape; const PictureRelId: Integer): string;
     function GenerateTransformXml(const Bounds: TPowerPointBounds): string;
     function GenerateImageDefaultsXml: string;
     function PicturesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>;
+    class function AddedShapesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>; static;
     class function MediaName(const MediaNumber: Integer; const Picture: TPowerPointPicture): string; static;
     class function ImageContentType(const Extension: string): string; static;
   public
@@ -74,6 +76,7 @@ const
 
   SlideXmlnsAttrs = ' xmlns:a="' + DrawingMLNs + '" xmlns:r="' + NsOfficeDocumentRelationships + '" xmlns:p="' + PresentationMLNs + '"';
   BulletChar = '&#8226;';
+  LineBreakXml = '<a:br><a:rPr lang="en-US" dirty="0"/></a:br>';
 
   /// rId1 of a slide is its layout; the pictures follow from rId2.
   FirstPictureRelId = 2;
@@ -313,7 +316,7 @@ begin
       SB.Append('<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>');
       SB.Append('<p:spPr/>');
       SB.Append('<p:txBody><a:bodyPr/><a:lstStyle/>');
-      SB.Append('<a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>' + TXml.Escape(Slide.Title) + '</a:t></a:r></a:p>');
+      SB.Append('<a:p>' + GenerateTextRunsXml('<a:rPr lang="en-US" dirty="0"/>', Slide.Title) + '</a:p>');
       SB.Append('</p:txBody>');
       SB.Append('</p:sp>');
     end;
@@ -332,9 +335,8 @@ begin
     end;
 
     var PictureRelId := FirstPictureRelId;
-    for var ShapeIndex := 0 to Slide.ShapeCount - 1 do
+    for var Shape in AddedShapesOf(Slide) do
     begin
-      const Shape = Slide.Shapes[ShapeIndex];
       SB.Append(GenerateShapeXml(Shape, PictureRelId));
       if Shape.Kind = TPowerPointShapeKind.Picture then
         Inc(PictureRelId);
@@ -374,12 +376,20 @@ end;
 function TPowerPointWriter.PicturesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>;
 begin
   Result := [];
-  for var ShapeIndex := 0 to Slide.ShapeCount - 1 do
+  for var Shape in AddedShapesOf(Slide) do
   begin
-    const Shape = Slide.Shapes[ShapeIndex];
     if Shape.Kind = TPowerPointShapeKind.Picture then
       Result := Result + [Shape];
   end;
+end;
+
+class function TPowerPointWriter.AddedShapesOf(const Slide: IPowerPointSlide): TArray<IPowerPointShape>;
+begin
+  var AddedShapes: IPowerPointAddedShapes;
+  if Supports(Slide, IPowerPointAddedShapes, AddedShapes) then
+    Result := AddedShapes.GetAddedShapes
+  else
+    Result := [];
 end;
 
 class function TPowerPointWriter.MediaName(const MediaNumber: Integer; const Picture: TPowerPointPicture): string;
@@ -523,7 +533,24 @@ begin
   else
     RPr := '<a:rPr' + Attrs + '>' + Children + '</a:rPr>';
 
-  Result := '<a:r>' + RPr + '<a:t>' + TXml.Escape(Run.Text) + '</a:t></a:r>';
+  Result := GenerateTextRunsXml(RPr, Run.Text);
+end;
+
+class function TPowerPointWriter.GenerateTextRunsXml(const RunPropertiesXml, Text: string): string;
+begin
+  const Lines = Text.Split([sLineBreak]);
+  const IsSingleLine = (Length(Lines) <= 1);
+  if IsSingleLine then
+    Exit(Format('<a:r>%s<a:t>%s</a:t></a:r>', [RunPropertiesXml, TXml.Escape(Text)]));
+
+  Result := '';
+  for var LineIndex := 0 to High(Lines) do
+  begin
+    if LineIndex > 0 then
+      Result := Result + LineBreakXml;
+    if not Lines[LineIndex].IsEmpty then
+      Result := Result + Format('<a:r>%s<a:t>%s</a:t></a:r>', [RunPropertiesXml, TXml.Escape(Lines[LineIndex])]);
+  end;
 end;
 
 end.

@@ -74,6 +74,12 @@ type
 
     [Test]
     procedure Write_HeadingStyle_WritesStylesPart;
+
+    [Test]
+    procedure Text_TableBetweenParagraphs_IncludesCellTextInOrder;
+
+    [Test]
+    procedure TrackedFormatChange_OldProperties_AreIgnored;
   end;
 
 implementation
@@ -200,6 +206,29 @@ begin
   Assert.AreEqual(2, FDoc.Tables[0].ColCount);
   Assert.AreEqual('Line one' + sLineBreak + 'Line two', FDoc.Tables[0].Cells[0, 0].Text);
   Assert.AreEqual('', FDoc.Tables[0].Cells[1, 1].Text);
+end;
+
+procedure TWordStructureTests.Text_TableBetweenParagraphs_IncludesCellTextInOrder;
+begin
+  LoadParts('<w:p><w:r><w:t>Before</w:t></w:r></w:p>' +
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+            '<w:p><w:r><w:t>After</w:t></w:r></w:p>', '', '');
+
+  const Expected = string.Join(sLineBreak, ['Before', 'A', 'B', 'After', '']);
+  Assert.AreEqual(Expected, FDoc.Text);
+end;
+
+procedure TWordStructureTests.TrackedFormatChange_OldProperties_AreIgnored;
+begin
+  LoadParts('<w:p><w:pPr><w:pPrChange w:id="1" w:author="Auteur" w:date="2026-01-01T00:00:00Z">' +
+            '<w:pPr><w:pStyle w:val="Kop1"/><w:outlineLvl w:val="0"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>' +
+            '</w:pPrChange></w:pPr><w:r><w:t>Gewone tekst</w:t></w:r></w:p>',
+            NormalStyle + DutchHeading1, BulletAndDecimalNumbering);
+
+  const Paragraph = FDoc.Paragraphs[0];
+  Assert.AreEqual('', Paragraph.StyleId);
+  Assert.AreEqual(-1, Paragraph.OutlineLevel);
+  Assert.AreEqual(Ord(TListStyle.None), Ord(Paragraph.ListStyle));
 end;
 
 procedure TWordStructureTests.OutlineLevel_StyleBasedOnHeading_InheritsLevel;

@@ -38,6 +38,8 @@ type
     function DataUri(const Picture: TPowerPointPicture): string;
     class function ImageMimeType(const Extension: string; out MimeType: string): Boolean; static;
     class function HtmlText(const Value: string): string; static;
+    class function IsHexColor(const Value: string): Boolean; static;
+    class function IsSafeFontName(const Value: string): Boolean; static;
   public
     class function Render(const Slide: IPowerPointSlide; const SlideSize: TPowerPointSlideSize): string; overload; static;
     class function Render(const Presentation: IPowerPointPresentation; const SlideIndex: Integer): string; overload; static;
@@ -48,6 +50,7 @@ type
 implementation
 
 uses
+  System.Character,
   System.Math,
   System.NetEncoding;
 
@@ -59,6 +62,8 @@ const
   IndentPixelsPerLevel = 40;
   BulletPrefix = '&#8226;&nbsp;';
   NoLineBreaks = 0;
+  HexColorLength = 6;
+  LineBreakHtml = '<br>';
 
   UnsupportedShapeKind = 'Unsupported shape kind: %d';
 
@@ -208,17 +213,18 @@ begin
   const HasFontSize = (Run.FontSize > 0);
   if HasFontSize then
     Style := Style + Format('font-size:%dpx;', [FontPixels(Run.FontSize)]);
-  if not Run.FontColor.IsEmpty then
-    Style := Style + Format('color:#%s;', [HtmlText(Run.FontColor)]);
-  if not Run.FontName.IsEmpty then
-    Style := Style + Format('font-family:''%s'',sans-serif;', [HtmlText(Run.FontName)]);
+  if IsHexColor(Run.FontColor) then
+    Style := Style + Format('color:#%s;', [Run.FontColor]);
+  if IsSafeFontName(Run.FontName) then
+    Style := Style + Format('font-family:''%s'',sans-serif;', [Run.FontName]);
 
   if Style.IsEmpty then
     FBuilder.Append('<span>')
   else
     FBuilder.AppendFormat('<span style="%s">', [Style]);
 
-  FBuilder.Append(HtmlText(Run.Text));
+  const RunHtml = HtmlText(Run.Text).Replace(sLineBreak, LineBreakHtml);
+  FBuilder.Append(RunHtml);
   FBuilder.Append('</span>');
 end;
 
@@ -240,7 +246,7 @@ begin
     FBuilder.Append('<tr>');
     for var Col := 0 to Table.ColCount - 1 do
     begin
-      const CellHtml = HtmlText(Table.CellText[Row, Col]).Replace(sLineBreak, '<br>');
+      const CellHtml = HtmlText(Table.CellText[Row, Col]).Replace(sLineBreak, LineBreakHtml);
       FBuilder.AppendFormat('<td>%s</td>', [CellHtml]);
     end;
     FBuilder.Append('</tr>');
@@ -304,6 +310,35 @@ begin
   Result := Result.Replace('>', '&gt;');
   Result := Result.Replace('"', '&quot;');
   Result := Result.Replace('''', '&#39;');
+end;
+
+class function TPowerPointSlideHtml.IsHexColor(const Value: string): Boolean;
+begin
+  const HasColorLength = (Value.Length = HexColorLength);
+  if not HasColorLength then
+    Exit(False);
+
+  for var Character in Value do
+  begin
+    const IsHexDigit = CharInSet(Character, ['0'..'9', 'a'..'f', 'A'..'F']);
+    if not IsHexDigit then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+class function TPowerPointSlideHtml.IsSafeFontName(const Value: string): Boolean;
+begin
+  if Value.Trim.IsEmpty then
+    Exit(False);
+
+  for var Character in Value do
+  begin
+    const IsAllowed = (Character.IsLetterOrDigit or CharInSet(Character, [' ', '-', '_']));
+    if not IsAllowed then
+      Exit(False);
+  end;
+  Result := True;
 end;
 
 end.

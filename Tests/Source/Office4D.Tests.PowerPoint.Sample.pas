@@ -53,6 +53,9 @@ type
 
     [Test]
     procedure SlideSize_SampleDecks_ReadsWidescreenAndStandard;
+
+    [Test]
+    procedure Save_SampleDeck_KeepsTitlesAndTextOnce;
   end;
 
 implementation
@@ -201,6 +204,29 @@ begin
   Assert.AreEqual<Int64>(6858000, FDeck.SlideSize.Height);
   Assert.AreEqual<Int64>(9144000, Standard.SlideSize.Width);
   Assert.AreEqual<Int64>(6858000, Standard.SlideSize.Height);
+end;
+
+procedure TPowerPointSampleDeckTests.Save_SampleDeck_KeepsTitlesAndTextOnce;
+begin
+  const SavedFile = TPath.Combine(TPath.GetTempPath, 'saved_deck_' + TGUID.NewGuid.ToString + '.pptx');
+  try
+    FDeck.SaveToFile(SavedFile);
+    const Saved = TPowerPointPresentationFactory.CreatePresentation;
+    Saved.LoadFromFile(SavedFile);
+
+    Assert.AreEqual(FDeck.SlideCount, Saved.SlideCount);
+    for var SlideIndex := 0 to FDeck.SlideCount - 1 do
+    begin
+      const Original = FDeck.Slides[SlideIndex];
+      const SavedSlide = Saved.Slides[SlideIndex];
+      Assert.AreEqual(Original.Title, SavedSlide.Title);
+      Assert.AreEqual(Original.Text, SavedSlide.Text);
+      Assert.AreEqual(Original.ParagraphCount, SavedSlide.ParagraphCount);
+    end;
+  finally
+    if TFile.Exists(SavedFile) then
+      TFile.Delete(SavedFile);
+  end;
 end;
 
 end.

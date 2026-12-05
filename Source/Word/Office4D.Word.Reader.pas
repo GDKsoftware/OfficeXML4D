@@ -47,6 +47,7 @@ type
     procedure ParseParagraph(const ParagraphXml: string);
     function BuildParagraph(const ParagraphXml: string): TWordParagraph;
     procedure ApplyParagraphProperties(const Para: TWordParagraph; const ParagraphXml: string);
+    class function CurrentParagraphProperties(const ParagraphXml: string): string; static;
     procedure ApplyListStyle(const Para: TWordParagraph; const NumId, ListLevel: Integer);
     procedure ParseTable(const TableXml: string);
     function CellText(const CellXml: string): string;
@@ -94,6 +95,7 @@ const
   ElementHyperlink = 'w:hyperlink';
   ElementParagraphProperties = 'w:pPr';
   ElementParagraphStyle = 'w:pStyle';
+  ElementParagraphPropertiesChange = 'w:pPrChange';
   ElementOutlineLevel = 'w:outlineLvl';
   ElementNumberingProperties = 'w:numPr';
   ElementNumId = 'w:numId';
@@ -335,15 +337,14 @@ end;
 // the style's level, a direct w:numPr over the numbering the style brings.
 procedure TWordDocumentReader.ApplyParagraphProperties(const Para: TWordParagraph; const ParagraphXml: string);
 begin
-  var Properties: TXmlElement;
-  const HasProperties = TXml.TryFindElement(ParagraphXml, ElementParagraphProperties, Properties);
+  const Properties = CurrentParagraphProperties(ParagraphXml);
 
   var Element: TXmlElement;
-  if HasProperties and TXml.TryFindElement(Properties.Inner, ElementParagraphStyle, Element) then
+  if TXml.TryFindElement(Properties, ElementParagraphStyle, Element) then
     Para.SetStyleId(Element.Attribute(AttributeVal));
 
   const StyleId = FStyles.EffectiveStyleId(Para.GetStyleId);
-  if HasProperties and TXml.TryFindElement(Properties.Inner, ElementOutlineLevel, Element) then
+  if TXml.TryFindElement(Properties, ElementOutlineLevel, Element) then
     Para.SetOutlineLevel(TWordStyleSheet.OutlineLevelFromValue(Element.Attribute(AttributeVal)))
   else
     Para.SetOutlineLevel(FStyles.OutlineLevelOf(StyleId));
@@ -353,7 +354,7 @@ begin
   FStyles.TryGetNumbering(StyleId, NumId, ListLevel);
 
   var Numbering: TXmlElement;
-  if HasProperties and TXml.TryFindElement(Properties.Inner, ElementNumberingProperties, Numbering) then
+  if TXml.TryFindElement(Properties, ElementNumberingProperties, Numbering) then
   begin
     if TXml.TryFindElement(Numbering.Inner, ElementNumId, Element) then
       NumId := StrToIntDef(Element.Attribute(AttributeVal), NoNumId);
@@ -362,6 +363,18 @@ begin
   end;
 
   ApplyListStyle(Para, NumId, ListLevel);
+end;
+
+// A tracked formatting change (w:pPrChange) keeps the properties the paragraph
+// had before the change; those are history, not what Word shows.
+class function TWordDocumentReader.CurrentParagraphProperties(const ParagraphXml: string): string;
+begin
+  var Properties: TXmlElement;
+  if not TXml.TryFindElement(ParagraphXml, ElementParagraphProperties, Properties) then
+    Exit('');
+
+  const TrackedChanges = TXml.FindElements(Properties.Inner, ElementParagraphPropertiesChange);
+  Result := TXml.RemoveElements(Properties.Inner, TrackedChanges);
 end;
 
 procedure TWordDocumentReader.ApplyListStyle(const Para: TWordParagraph; const NumId, ListLevel: Integer);

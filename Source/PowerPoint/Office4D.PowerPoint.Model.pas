@@ -9,6 +9,17 @@ uses
   Office4D.Metadata;
 
 type
+  /// <summary>
+  /// Not part of the public API: the shapes added in code with AddTextBox
+  /// and AddPicture, which the writer emits after the title and the body.
+  /// Shapes read from a file are not among them, so a slide that was read
+  /// is written as its title and body.
+  /// </summary>
+  IPowerPointAddedShapes = interface
+    ['{3253234F-14A9-4989-ABB5-C64A02002DA2}']
+    function GetAddedShapes: TArray<IPowerPointShape>;
+  end;
+
   TPowerPointRun = class(TInterfacedObject, IPowerPointRun)
   private
     FText: string;
@@ -106,11 +117,12 @@ type
     procedure SetTable(const Table: IPowerPointTable);
   end;
 
-  TPowerPointSlide = class(TInterfacedObject, IPowerPointSlide)
+  TPowerPointSlide = class(TInterfacedObject, IPowerPointSlide, IPowerPointAddedShapes)
   private
     FTitle: string;
     FParagraphs: TList<IPowerPointParagraph>;
     FShapes: TList<IPowerPointShape>;
+    FAddedShapes: TList<IPowerPointShape>;
     FNotes: string;
 
     function GetTitle: string;
@@ -121,7 +133,9 @@ type
     function GetShapeCount: Integer;
     function GetShape(Index: Integer): IPowerPointShape;
     function GetNotes: string;
+    function GetAddedShapes: TArray<IPowerPointShape>;
     function NextShapeId: Integer;
+    procedure AddCreatedShape(const Shape: IPowerPointShape);
   public
     constructor Create;
     destructor Destroy; override;
@@ -460,10 +474,12 @@ begin
   inherited Create;
   FParagraphs := TList<IPowerPointParagraph>.Create;
   FShapes := TList<IPowerPointShape>.Create;
+  FAddedShapes := TList<IPowerPointShape>.Create;
 end;
 
 destructor TPowerPointSlide.Destroy;
 begin
+  FAddedShapes.Free;
   FShapes.Free;
   FParagraphs.Free;
   inherited;
@@ -494,9 +510,20 @@ begin
   FShapes.Add(Shape);
 end;
 
+function TPowerPointSlide.GetAddedShapes: TArray<IPowerPointShape>;
+begin
+  Result := FAddedShapes.ToArray;
+end;
+
 function TPowerPointSlide.NextShapeId: Integer;
 begin
-  Result := FirstAddedShapeId + FShapes.Count;
+  Result := FirstAddedShapeId + FAddedShapes.Count;
+end;
+
+procedure TPowerPointSlide.AddCreatedShape(const Shape: IPowerPointShape);
+begin
+  FShapes.Add(Shape);
+  FAddedShapes.Add(Shape);
 end;
 
 function TPowerPointSlide.AddTextBox(const Bounds: TPowerPointBounds; const Text: string): IPowerPointShape;
@@ -506,7 +533,7 @@ begin
   Shape.SetBounds(Bounds);
   Shape.AddParagraph(Text);
   Result := Shape;
-  FShapes.Add(Result);
+  AddCreatedShape(Result);
 end;
 
 function TPowerPointSlide.AddPicture(const Bounds: TPowerPointBounds; const Picture: TPowerPointPicture): IPowerPointShape;
@@ -516,7 +543,7 @@ begin
   Shape.SetBounds(Bounds);
   Shape.SetPicture(Picture);
   Result := Shape;
-  FShapes.Add(Result);
+  AddCreatedShape(Result);
 end;
 
 function TPowerPointSlide.GetTitle: string;

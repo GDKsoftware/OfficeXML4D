@@ -29,6 +29,10 @@ type
     /// Writes a single slide .pptx whose p:spTree holds SlideXml.
     class procedure WritePptx(const FileName, SlideXml: string); static;
 
+    /// Writes a single slide .pptx whose p:spTree holds SlideXml and whose
+    /// notes page holds NotesShapesXml.
+    class procedure WritePptxWithNotes(const FileName, SlideXml, NotesShapesXml: string); static;
+
     /// Writes a single sheet .xlsx whose sheetData holds SheetDataXml.
     class procedure WriteXlsx(const FileName, SheetDataXml: string); static;
 
@@ -49,6 +53,7 @@ const
   RelTypeOfficeDocument = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
   RelTypeSlide = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide';
   RelTypeWorksheet = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
+  RelTypeNotesSlide = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide';
 
   XmlDeclaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
@@ -115,6 +120,20 @@ const
     '<p:cSld><p:spTree>';
 
   SlideSuffix = '</p:spTree></p:cSld></p:sld>';
+
+  SlideRelsXml =
+    XmlDeclaration +
+    '<Relationships xmlns="' + RelationshipsNs + '">' +
+    '<Relationship Id="rId1" Type="' + RelTypeNotesSlide + '" Target="../notesSlides/notesSlide1.xml"/>' +
+    '</Relationships>';
+
+  NotesPrefix =
+    XmlDeclaration +
+    '<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">' +
+    '<p:cSld><p:spTree>';
+
+  NotesSuffix = '</p:spTree></p:cSld></p:notes>';
 
   XlsxContentTypesXml =
     XmlDeclaration +
@@ -204,6 +223,19 @@ begin
   finally
     Zip.Free;
   end;
+end;
+
+class procedure TTestPackage.WritePptxWithNotes(const FileName, SlideXml, NotesShapesXml: string);
+begin
+  WriteParts(FileName, [
+    TTestPart.Create('[Content_Types].xml', PptxContentTypesXml),
+    TTestPart.Create('_rels/.rels', PptxRootRelsXml),
+    TTestPart.Create('ppt/presentation.xml', PresentationXml),
+    TTestPart.Create('ppt/_rels/presentation.xml.rels', PresentationRelsXml),
+    TTestPart.Create('ppt/slides/slide1.xml', SlidePrefix + SlideXml + SlideSuffix),
+    TTestPart.Create('ppt/slides/_rels/slide1.xml.rels', SlideRelsXml),
+    TTestPart.Create('ppt/notesSlides/notesSlide1.xml', NotesPrefix + NotesShapesXml + NotesSuffix)
+  ]);
 end;
 
 class procedure TTestPackage.WriteXlsx(const FileName, SheetDataXml: string);

@@ -63,6 +63,9 @@ type
 
     [Test]
     procedure RunImage_InlinePicture_HasBytesAndExtension;
+
+    [Test]
+    procedure Text_SampleDocument_HasTableTextInItsPlace;
   end;
 
 implementation
@@ -134,6 +137,18 @@ begin
   Assert.AreEqual('Voor de tabel.', Body[TableIndex - 1].Paragraph.Text);
   Assert.AreEqual('Hoofdstuk', Body[TableIndex].Table.Cells[0, 0].Text);
   Assert.AreEqual('Na de tabel.', Body[TableIndex + 1].Paragraph.Text);
+end;
+
+procedure TWordSampleDocumentTests.Text_SampleDocument_HasTableTextInItsPlace;
+begin
+  const Text = FDoc.Text;
+  const BeforeTable = Text.IndexOf('Voor de tabel.');
+  const CellText = Text.IndexOf('Woorden');
+  const AfterTable = Text.IndexOf('Na de tabel.');
+
+  Assert.IsTrue(BeforeTable >= 0);
+  Assert.IsTrue(CellText > BeforeTable);
+  Assert.IsTrue(AfterTable > CellText);
 end;
 
 procedure TWordSampleDocumentTests.Paragraphs_TableCellParagraphs_AreLeftOut;

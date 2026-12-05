@@ -23,6 +23,7 @@ type
     FTempFile: string;
 
     function RenderReadBack(const SlideIndex: Integer): string;
+    function RenderSlideXml(const SlideXml: string): string;
   public
     [Setup]
     procedure Setup;
@@ -47,9 +48,21 @@ type
 
     [Test]
     procedure Render_TextWithMarkup_IsEscaped;
+
+    [Test]
+    procedure Render_ColorAndFontName_AreStyled;
+
+    [Test]
+    procedure Render_ColorAndFontNameWithCss_AreLeftOut;
+
+    [Test]
+    procedure Render_LineBreak_BecomesBr;
   end;
 
 implementation
+
+uses
+  Office4D.Tests.PackageBuilder;
 
 const
   TinyPng: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
@@ -58,6 +71,11 @@ const
   /// (one inch) is 144 pixels and 685800 EMU is 108.
   OneInch = 914400;
   ThreeQuarterInch = 685800;
+
+  StyledTextBoxXml = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+                     '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm></p:spPr>' +
+                     '<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="nl-NL"><a:solidFill><a:srgbClr val="%s"/></a:solidFill>' +
+                     '<a:latin typeface="%s"/></a:rPr><a:t>Styled</a:t></a:r></a:p></p:txBody></p:sp>';
 
 { TPowerPointSlideHtmlTests }
 
@@ -81,6 +99,13 @@ begin
   const ReadBack = TPowerPointPresentationFactory.CreatePresentation;
   ReadBack.LoadFromFile(FTempFile);
   Result := TPowerPointSlideHtml.Render(ReadBack, SlideIndex);
+end;
+
+function TPowerPointSlideHtmlTests.RenderSlideXml(const SlideXml: string): string;
+begin
+  TTestPackage.WritePptx(FTempFile, SlideXml);
+  FPresentation.LoadFromFile(FTempFile);
+  Result := TPowerPointSlideHtml.Render(FPresentation, 0);
 end;
 
 procedure TPowerPointSlideHtmlTests.Render_AnySlide_IsFullHdDocument;
@@ -154,6 +179,35 @@ begin
   const Html = RenderReadBack(0);
 
   Assert.Contains(Html, '<span>A &lt;b&gt; &amp; &quot;c&quot;</span>');
+end;
+
+procedure TPowerPointSlideHtmlTests.Render_ColorAndFontName_AreStyled;
+begin
+  const Html = RenderSlideXml(Format(StyledTextBoxXml, ['1F4E79', 'Segoe UI']));
+
+  Assert.Contains(Html, '<span style="color:#1F4E79;font-family:''Segoe UI'',sans-serif;">Styled</span>');
+end;
+
+procedure TPowerPointSlideHtmlTests.Render_ColorAndFontNameWithCss_AreLeftOut;
+begin
+  const Color = '000;background:url(http://evil.example/c)';
+  const FontName = 'x'';background-image:url(http://evil.example/f);font-family:''y';
+
+  const Html = RenderSlideXml(Format(StyledTextBoxXml, [Color, FontName]));
+
+  Assert.DoesNotContain(Html, 'url(');
+  Assert.DoesNotContain(Html, 'evil.example');
+  Assert.Contains(Html, '<span>Styled</span>');
+end;
+
+procedure TPowerPointSlideHtmlTests.Render_LineBreak_BecomesBr;
+begin
+  const Slide = FPresentation.AddSlide;
+  Slide.AddTextBox(TPowerPointBounds.Create(0, 0, OneInch, OneInch), 'Eerste' + sLineBreak + 'tweede');
+
+  const Html = RenderReadBack(0);
+
+  Assert.Contains(Html, '<span>Eerste</span><span><br></span><span>tweede</span>');
 end;
 
 end.

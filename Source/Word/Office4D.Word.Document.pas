@@ -23,6 +23,8 @@ type
 
     procedure LoadFromPackage;
     procedure WriteToZip(const Zip: TZipFile);
+    procedure AddBodyItemLines(const Item: IWordBodyItem; const Lines: TStrings);
+    procedure AddTableLines(const Table: IWordTable; const Lines: TStrings);
   public
     constructor Create;
     destructor Destroy; override;
@@ -145,11 +147,34 @@ function TWordDocument.GetText: string;
 begin
   var Lines := TStringList.Create;
   try
-    for var Para in FContent.Paragraphs do
-      Lines.Add(Para.Text);
+    for var Item in FContent.Body do
+      AddBodyItemLines(Item, Lines);
     Result := Lines.Text;
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TWordDocument.AddBodyItemLines(const Item: IWordBodyItem; const Lines: TStrings);
+begin
+  case Item.Kind of
+    TWordBodyItemKind.Paragraph : Lines.Add(Item.Paragraph.Text);
+    TWordBodyItemKind.Table     : AddTableLines(Item.Table, Lines);
+  else
+    raise ENotSupportedException.CreateFmt('Unsupported body item kind: %d', [Ord(Item.Kind)]);
+  end;
+end;
+
+procedure TWordDocument.AddTableLines(const Table: IWordTable; const Lines: TStrings);
+begin
+  for var Row := 0 to Table.RowCount - 1 do
+  begin
+    for var Col := 0 to Table.ColCount - 1 do
+    begin
+      const Cell = Table.Cells[Row, Col];
+      if Assigned(Cell) then
+        Lines.Add(Cell.Text);
+    end;
   end;
 end;
 

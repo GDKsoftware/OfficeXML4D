@@ -49,6 +49,24 @@ type
 
     [Test]
     procedure Write_SlideSize_ReadsBack;
+
+    [Test]
+    procedure LineBreak_InTitle_SeparatesLines;
+
+    [Test]
+    procedure LineBreak_InTextBox_IsRunBetweenWords;
+
+    [Test]
+    procedure LineBreak_InTableCell_SeparatesLines;
+
+    [Test]
+    procedure LineBreak_InNotes_SeparatesLines;
+
+    [Test]
+    procedure Write_TitleAndTextBoxWithLineBreak_ReadBackWithLineBreak;
+
+    [Test]
+    procedure Save_ReadSlide_WritesEveryShapeOnce;
   end;
 
 implementation
@@ -58,6 +76,25 @@ uses
 
 const
   TinyPng: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
+
+  TwoLineParagraphs = '<a:p><a:r><a:t>Eerste regel</a:t></a:r><a:br><a:rPr lang="nl-NL"/></a:br>' +
+                      '<a:r><a:t>tweede regel</a:t></a:r></a:p>';
+  TwoLineText = 'Eerste regel' + sLineBreak + 'tweede regel';
+
+  TitleShapeXml = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>' +
+                  '<p:spPr/><p:txBody><a:bodyPr/>%s</p:txBody></p:sp>';
+  TextBoxShapeXml = '<p:sp><p:nvSpPr><p:cNvPr id="3" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
+                    '<p:spPr><a:xfrm><a:off x="1" y="2"/><a:ext cx="3" cy="4"/></a:xfrm></p:spPr>' +
+                    '<p:txBody><a:bodyPr/>%s</p:txBody></p:sp>';
+  BodyShapeXml = '<p:sp><p:nvSpPr><p:cNvPr id="4" name="Body"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>' +
+                 '<p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Punt</a:t></a:r></a:p></p:txBody></p:sp>';
+  TableFrameXml = '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' +
+                  '<p:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="10"/></p:xfrm>' +
+                  '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">' +
+                  '<a:tbl><a:tr h="10"><a:tc><a:txBody><a:bodyPr/>%s</a:txBody></a:tc></a:tr></a:tbl>' +
+                  '</a:graphicData></a:graphic></p:graphicFrame>';
+  NotesBodyXml = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>' +
+                 '<p:spPr/><p:txBody><a:bodyPr/>%s</p:txBody></p:sp>';
 
 { TPowerPointShapeTests }
 
@@ -192,6 +229,78 @@ begin
   Assert.AreEqual('png', Picture.Picture.Extension);
   Assert.AreEqual<Int64>(Length(TinyPng), Length(Picture.Picture.Data));
   Assert.AreEqual<Int64>(600, Picture.Bounds.Y);
+end;
+
+procedure TPowerPointShapeTests.LineBreak_InTitle_SeparatesLines;
+begin
+  LoadSlide(Format(TitleShapeXml, [TwoLineParagraphs]));
+
+  Assert.AreEqual(TwoLineText, FPresentation.Slides[0].Title);
+end;
+
+procedure TPowerPointShapeTests.LineBreak_InTextBox_IsRunBetweenWords;
+begin
+  LoadSlide(Format(TextBoxShapeXml, [TwoLineParagraphs]));
+
+  const Shape = FPresentation.Slides[0].Shapes[0];
+  Assert.AreEqual(TwoLineText, Shape.Text);
+  Assert.AreEqual(3, Shape.Paragraphs[0].RunCount);
+  Assert.AreEqual(sLineBreak, Shape.Paragraphs[0].Runs[1].Text);
+end;
+
+procedure TPowerPointShapeTests.LineBreak_InTableCell_SeparatesLines;
+begin
+  LoadSlide(Format(TableFrameXml, [TwoLineParagraphs]));
+
+  const Table = FPresentation.Slides[0].Shapes[0].Table;
+  Assert.AreEqual(TwoLineText, Table.CellText[0, 0]);
+end;
+
+procedure TPowerPointShapeTests.LineBreak_InNotes_SeparatesLines;
+begin
+  TTestPackage.WritePptxWithNotes(FTempFile, Format(TitleShapeXml, ['<a:p><a:r><a:t>Titel</a:t></a:r></a:p>']),
+                                  Format(NotesBodyXml, [TwoLineParagraphs]));
+  FPresentation.LoadFromFile(FTempFile);
+
+  Assert.AreEqual(TwoLineText, FPresentation.Slides[0].Notes);
+end;
+
+procedure TPowerPointShapeTests.Write_TitleAndTextBoxWithLineBreak_ReadBackWithLineBreak;
+begin
+  const Slide = FPresentation.AddSlide(TwoLineText);
+  Slide.AddTextBox(TPowerPointBounds.Create(1, 2, 3, 4), TwoLineText);
+  FPresentation.SaveToFile(FTempFile);
+
+  const ReadBack = TPowerPointPresentationFactory.CreatePresentation;
+  ReadBack.LoadFromFile(FTempFile);
+
+  Assert.AreEqual(TwoLineText, ReadBack.Slides[0].Title);
+  Assert.AreEqual(TwoLineText, ReadBack.Slides[0].Shapes[1].Text);
+end;
+
+procedure TPowerPointShapeTests.Save_ReadSlide_WritesEveryShapeOnce;
+begin
+  LoadSlide(Format(TitleShapeXml, ['<a:p><a:r><a:t>Titel</a:t></a:r></a:p>']) +
+            BodyShapeXml +
+            Format(TableFrameXml, ['<a:p><a:r><a:t>Cel</a:t></a:r></a:p>']));
+  const Original = FPresentation.Slides[0];
+  Assert.AreEqual(3, Original.ShapeCount);
+
+  const SavedFile = TPath.ChangeExtension(FTempFile, '.saved.pptx');
+  try
+    FPresentation.SaveToFile(SavedFile);
+
+    const ReadBack = TPowerPointPresentationFactory.CreatePresentation;
+    ReadBack.LoadFromFile(SavedFile);
+    const Saved = ReadBack.Slides[0];
+
+    Assert.AreEqual('Titel', Saved.Title);
+    Assert.AreEqual(Original.Text, Saved.Text);
+    Assert.AreEqual(2, Saved.ShapeCount);
+  finally
+    if TFile.Exists(SavedFile) then
+      TFile.Delete(SavedFile);
+  end;
 end;
 
 procedure TPowerPointShapeTests.Write_SlideSize_ReadsBack;

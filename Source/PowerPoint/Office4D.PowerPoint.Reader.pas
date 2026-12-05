@@ -62,6 +62,7 @@ type
     procedure ParseSlideXml(const Slide: TPowerPointSlide; const Xml: string);
     function IsTitleShape(const ShapeXml: string): Boolean;
     function TextOf(const Xml: string): string;
+    class function WithLineBreaksAsRuns(const ParagraphXml: string): string; static;
     procedure ReadParagraph(const Xml: string; const Paragraph: IPowerPointParagraph);
     procedure ApplyRunProperties(const Run: IPowerPointRun; const RunProperties: TXmlElement);
 
@@ -122,6 +123,8 @@ const
   ElementRun = 'a:r';
   ElementRunProperties = 'a:rPr';
   ElementText = 'a:t';
+  ElementLineBreak = 'a:br';
+  LineBreakRunXml = '<a:r><a:t>' + sLineBreak + '</a:t></a:r>';
   ElementOutline = 'a:ln';
   ElementSolidFill = 'a:solidFill';
   ElementRgbColor = 'a:srgbClr';
@@ -354,7 +357,8 @@ end;
 function TPowerPointReader.TextOf(const Xml: string): string;
 begin
   Result := '';
-  for var TextElement in TXml.FindElements(Xml, ElementText) do
+  const TextXml = WithLineBreaksAsRuns(Xml);
+  for var TextElement in TXml.FindElements(TextXml, ElementText) do
   begin
     const Text = TXml.Unescape(TextElement.Inner);
     Result := Result + Text;
@@ -369,7 +373,8 @@ begin
   if TXml.TryFindElement(Xml, ElementParagraphProperties, ParagraphProperties) then
     Paragraph.IndentLevel := StrToIntDef(ParagraphProperties.Attribute('lvl'), 0);
 
-  for var RunElement in TXml.FindElements(Xml, ElementRun) do
+  const RunsXml = WithLineBreaksAsRuns(Xml);
+  for var RunElement in TXml.FindElements(RunsXml, ElementRun) do
   begin
     var Text: TXmlElement;
     if not TXml.TryFindElement(RunElement.Inner, ElementText, Text) then
@@ -381,6 +386,16 @@ begin
     if TXml.TryFindElement(RunElement.Inner, ElementRunProperties, RunProperties) then
       ApplyRunProperties(Run, RunProperties);
   end;
+end;
+
+class function TPowerPointReader.WithLineBreaksAsRuns(const ParagraphXml: string): string;
+begin
+  const LineBreaks = TXml.FindElements(ParagraphXml, ElementLineBreak);
+  Result := TXml.ReplaceElements(ParagraphXml, LineBreaks,
+    function(LineBreak: TXmlElement): string
+    begin
+      Result := LineBreakRunXml;
+    end);
 end;
 
 procedure TPowerPointReader.ApplyRunProperties(const Run: IPowerPointRun; const RunProperties: TXmlElement);
