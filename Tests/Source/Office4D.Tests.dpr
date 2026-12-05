@@ -31,6 +31,16 @@ uses
   Office4D.Excel.Workbook in '..\..\Source\Excel\Office4D.Excel.Workbook.pas',
   Office4D.PowerPoint in '..\..\Source\PowerPoint\Office4D.PowerPoint.pas',
   Office4D.PowerPoint.Model in '..\..\Source\PowerPoint\Office4D.PowerPoint.Model.pas',
+  Office4D.PowerPoint.XmlChildren in '..\..\Source\PowerPoint\Office4D.PowerPoint.XmlChildren.pas',
+  Office4D.PowerPoint.Parts in '..\..\Source\PowerPoint\Office4D.PowerPoint.Parts.pas',
+  Office4D.PowerPoint.Theme in '..\..\Source\PowerPoint\Office4D.PowerPoint.Theme.pas',
+  Office4D.PowerPoint.Colors in '..\..\Source\PowerPoint\Office4D.PowerPoint.Colors.pas',
+  Office4D.PowerPoint.Fills in '..\..\Source\PowerPoint\Office4D.PowerPoint.Fills.pas',
+  Office4D.PowerPoint.Layouts in '..\..\Source\PowerPoint\Office4D.PowerPoint.Layouts.pas',
+  Office4D.PowerPoint.TextStyles in '..\..\Source\PowerPoint\Office4D.PowerPoint.TextStyles.pas',
+  Office4D.PowerPoint.Paragraphs in '..\..\Source\PowerPoint\Office4D.PowerPoint.Paragraphs.pas',
+  Office4D.PowerPoint.Tables in '..\..\Source\PowerPoint\Office4D.PowerPoint.Tables.pas',
+  Office4D.PowerPoint.Css in '..\..\Source\PowerPoint\Office4D.PowerPoint.Css.pas',
   Office4D.PowerPoint.Reader in '..\..\Source\PowerPoint\Office4D.PowerPoint.Reader.pas',
   Office4D.PowerPoint.Writer in '..\..\Source\PowerPoint\Office4D.PowerPoint.Writer.pas',
   Office4D.PowerPoint.Presentation in '..\..\Source\PowerPoint\Office4D.PowerPoint.Presentation.pas',
@@ -67,7 +77,10 @@ uses
   Office4D.Tests.Word.Structure in 'Office4D.Tests.Word.Structure.pas',
   Office4D.Tests.PowerPoint.Sample in 'Office4D.Tests.PowerPoint.Sample.pas',
   Office4D.Tests.PowerPoint.Shapes in 'Office4D.Tests.PowerPoint.Shapes.pas',
-  Office4D.Tests.PowerPoint.SlideHtml in 'Office4D.Tests.PowerPoint.SlideHtml.pas';
+  Office4D.Tests.PowerPoint.SlideHtml in 'Office4D.Tests.PowerPoint.SlideHtml.pas',
+  Office4D.Tests.PowerPoint.Inheritance in 'Office4D.Tests.PowerPoint.Inheritance.pas',
+  Office4D.Tests.PowerPoint.SampleFidelity in 'Office4D.Tests.PowerPoint.SampleFidelity.pas',
+  Office4D.Tests.PowerPoint.SlideHtmlFidelity in 'Office4D.Tests.PowerPoint.SlideHtmlFidelity.pas';
 
 var
   Runner: ITestRunner;

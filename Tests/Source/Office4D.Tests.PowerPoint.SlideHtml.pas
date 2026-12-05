@@ -12,9 +12,9 @@ uses
 type
   /// <summary>
   /// TPowerPointSlideHtml.Render on decks written by this library and read
-  /// back, so every shape states its own a:xfrm: positions scale from EMU to
-  /// a 1920 x 1080 canvas, a 4:3 slide is letterboxed, pictures become data
-  /// URIs and placeholders without geometry stay out.
+  /// back: positions scale from EMU to a 1920 x 1080 canvas, a 4:3 slide is
+  /// letterboxed, pictures become data URIs and placeholders without
+  /// geometry of their own take the layout's.
   /// </summary>
   [TestFixture]
   TPowerPointSlideHtmlTests = class
@@ -44,7 +44,7 @@ type
     procedure Render_Picture_EmbedsDataUriAtPosition;
 
     [Test]
-    procedure Render_PlaceholderWithoutGeometry_IsLeftOut;
+    procedure Render_PlaceholderWithoutGeometry_TakesLayoutPosition;
 
     [Test]
     procedure Render_TextWithMarkup_IsEscaped;
@@ -116,7 +116,7 @@ begin
 
   Assert.StartsWith('<!DOCTYPE html>', Html);
   Assert.Contains(Html, '.slide{position:relative;width:1920px;height:1080px;');
-  Assert.Contains(Html, '<div class="content" style="left:0px;top:0px;width:1920px;height:1080px">');
+  Assert.Contains(Html, '<div class="content" style="left:0px;top:0px;width:1920px;height:1080px;background:#FFFFFF">');
   Assert.IsTrue(Html.EndsWith('</html>'));
 end;
 
@@ -127,7 +127,7 @@ begin
 
   const Html = RenderReadBack(0);
 
-  Assert.Contains(Html, 'data-kind="text" data-name="TextBox 3" style="left:144px;top:108px;width:864px;height:216px">');
+  Assert.Contains(Html, 'data-kind="text" data-name="TextBox 3" style="left:144px;top:108px;width:864px;height:216px');
   Assert.Contains(Html, '<span>Positioned</span>');
 end;
 
@@ -139,8 +139,8 @@ begin
 
   const Html = RenderReadBack(0);
 
-  Assert.Contains(Html, '<div class="content" style="left:240px;top:0px;width:1440px;height:1080px">');
-  Assert.Contains(Html, 'style="left:144px;top:144px;width:144px;height:144px"');
+  Assert.Contains(Html, '<div class="content" style="left:240px;top:0px;width:1440px;height:1080px');
+  Assert.Contains(Html, 'style="left:144px;top:144px;width:144px;height:144px');
 end;
 
 procedure TPowerPointSlideHtmlTests.Render_Picture_EmbedsDataUriAtPosition;
@@ -154,11 +154,13 @@ begin
 
   const Html = RenderReadBack(0);
 
-  Assert.Contains(Html, 'data-kind="picture" data-name="Picture 3" style="left:288px;top:144px;width:432px;height:288px">');
+  Assert.Contains(Html, 'data-kind="picture" data-name="Picture 3" style="left:288px;top:144px;width:432px;height:288px');
   Assert.Contains(Html, 'src="data:image/png;base64,iVBORw0KGgo="');
 end;
 
-procedure TPowerPointSlideHtmlTests.Render_PlaceholderWithoutGeometry_IsLeftOut;
+// The writer's layout places the title at 838200, 365125 (EMU) and the body
+// at 838200, 1825625; 1920 / 12192000 scales those to 132, 57.5 and 287.5.
+procedure TPowerPointSlideHtmlTests.Render_PlaceholderWithoutGeometry_TakesLayoutPosition;
 begin
   const Slide = FPresentation.AddSlide('Layout title');
   Slide.AddParagraph('Layout body');
@@ -166,8 +168,10 @@ begin
 
   const Html = RenderReadBack(0);
 
-  Assert.DoesNotContain(Html, 'Layout title');
-  Assert.DoesNotContain(Html, 'Layout body');
+  Assert.Contains(Html, 'data-name="Title 1" style="left:132px;');
+  Assert.Contains(Html, 'data-name="Content 2" style="left:132px;');
+  Assert.Contains(Html, '<span>Layout title</span>');
+  Assert.Contains(Html, '<span>Layout body</span>');
   Assert.Contains(Html, 'Own geometry');
 end;
 

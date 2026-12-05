@@ -36,10 +36,10 @@ type
     procedure Group_NestedGroups_ComposeTransforms;
 
     [Test]
-    procedure GraphicFrame_WithoutTable_IsOther;
+    procedure GraphicFrame_Chart_IsChart;
 
     [Test]
-    procedure Connector_IsOtherWithGeometry;
+    procedure Connector_IsConnectorWithGeometry;
 
     [Test]
     procedure Placeholder_WithoutType_IsObject;
@@ -166,25 +166,25 @@ begin
   Assert.AreEqual<Int64>(20, Shape.Bounds.Width);
 end;
 
-procedure TPowerPointShapeTests.GraphicFrame_WithoutTable_IsOther;
+procedure TPowerPointShapeTests.GraphicFrame_Chart_IsChart;
 begin
   LoadSlide('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="Chart 1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>' +
             '<p:xfrm><a:off x="10" y="20"/><a:ext cx="30" cy="40"/></p:xfrm>' +
             '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"/></a:graphic></p:graphicFrame>');
 
   const Shape = FPresentation.Slides[0].Shapes[0];
-  Assert.AreEqual(Ord(TPowerPointShapeKind.Other), Ord(Shape.Kind));
+  Assert.AreEqual(Ord(TPowerPointShapeKind.Chart), Ord(Shape.Kind));
   Assert.IsNull(Shape.Table);
   Assert.AreEqual<Int64>(20, Shape.Bounds.Y);
 end;
 
-procedure TPowerPointShapeTests.Connector_IsOtherWithGeometry;
+procedure TPowerPointShapeTests.Connector_IsConnectorWithGeometry;
 begin
   LoadSlide('<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="Line"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>' +
             '<p:spPr><a:xfrm><a:off x="5" y="6"/><a:ext cx="7" cy="0"/></a:xfrm></p:spPr></p:cxnSp>');
 
   const Shape = FPresentation.Slides[0].Shapes[0];
-  Assert.AreEqual(Ord(TPowerPointShapeKind.Other), Ord(Shape.Kind));
+  Assert.AreEqual(Ord(TPowerPointShapeKind.Connector), Ord(Shape.Kind));
   Assert.IsTrue(Shape.HasGeometry);
   Assert.AreEqual<Int64>(7, Shape.Bounds.Width);
 end;

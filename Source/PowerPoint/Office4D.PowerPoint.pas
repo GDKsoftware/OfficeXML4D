@@ -10,10 +10,34 @@ uses
 type
   {$SCOPEDENUMS ON}
   /// <summary>
-  /// What a shape on a slide holds. Other covers connectors, charts,
-  /// SmartArt and any other graphic frame that is not a table.
+  /// What a shape on a slide holds. Chart and Diagram (SmartArt) are graphic
+  /// frames whose content this library does not draw; Other covers any other
+  /// graphic frame (OLE objects, media) and unknown shape elements.
   /// </summary>
-  TPowerPointShapeKind = (Text, Picture, Table, Other);
+  TPowerPointShapeKind = (Text, Picture, Table, Chart, Diagram, Connector, Other);
+
+  TPowerPointTextAlignment = (Left, Center, Right, Justify);
+
+  /// <summary>
+  /// Where the text of a shape sits vertically (a:bodyPr anchor).
+  /// </summary>
+  TPowerPointTextAnchor = (Top, Middle, Bottom);
+
+  /// <summary>
+  /// The bullet of a paragraph: none, a character (a:buChar) or an automatic
+  /// number (a:buAutoNum).
+  /// </summary>
+  TPowerPointBulletKind = (None, Character, AutoNumber);
+
+  TPowerPointFillKind = (None, Solid, Gradient, Picture);
+
+  /// <summary>
+  /// Capitals a run is shown in (a:rPr cap): as typed, all capitals or
+  /// small capitals.
+  /// </summary>
+  TPowerPointCapitals = (None, All, Small);
+
+  TPowerPointBorderSide = (Left, Top, Right, Bottom);
   {$SCOPEDENUMS OFF}
 
   /// <summary>
@@ -69,6 +93,142 @@ type
     class function Create(const Name: string; const FirstSlideIndex, SlideCount: Integer): TPowerPointSection; static;
   end;
 
+  /// <summary>
+  /// One colour stop of a gradient: Position from 0 to 1 along the gradient,
+  /// the colour as six hex digits (RRGGBB) and its opacity from 0 to 1.
+  /// </summary>
+  TPowerPointGradientStop = record
+  public
+    Position: Double;
+    Color: string;
+    Opacity: Double;
+
+    class function Create(const Position: Double; const Color: string; const Opacity: Double = 1): TPowerPointGradientStop; static;
+  end;
+
+  /// <summary>
+  /// A resolved fill of a shape, a table cell or a slide background. Colours
+  /// are six hex digits (RRGGBB) with theme colours, the colour map and colour
+  /// transforms already applied. Opacity runs from 0 (transparent) to 1.
+  /// A gradient is linear at Angle degrees (0 runs left to right, 90 top to
+  /// bottom) unless IsRadial. A picture fill may carry a duotone: the picture
+  /// is then drawn in shades between DuotoneDark and DuotoneLight. A radial
+  /// gradient is centred at FocusX, FocusY (fractions of the box).
+  /// </summary>
+  TPowerPointFill = record
+  public
+    Kind: TPowerPointFillKind;
+    Color: string;
+    Opacity: Double;
+    Stops: TArray<TPowerPointGradientStop>;
+    Angle: Double;
+    IsRadial: Boolean;
+    FocusX: Double;
+    FocusY: Double;
+    Picture: TPowerPointPicture;
+    DuotoneDark: string;
+    DuotoneLight: string;
+
+    class function None: TPowerPointFill; static;
+    class function Solid(const Color: string; const Opacity: Double = 1): TPowerPointFill; static;
+  end;
+
+  /// <summary>
+  /// A resolved outline: its colour (RRGGBB) and width in EMU. Visible is
+  /// False for a shape without an outline.
+  /// </summary>
+  TPowerPointLine = record
+  public
+    Visible: Boolean;
+    Color: string;
+    Width: Int64;
+
+    class function None: TPowerPointLine; static;
+    class function Create(const Color: string; const Width: Int64): TPowerPointLine; static;
+  end;
+
+  /// <summary>
+  /// The formatting a run of text is shown with, resolved through the run,
+  /// the shape's list style, the layout and master placeholders, the master
+  /// text styles and the theme. FontSize is in points; Color is RRGGBB;
+  /// FontName is a real typeface, theme fonts (+mj-lt, +mn-lt) resolved.
+  /// </summary>
+  TPowerPointTextStyle = record
+  public
+    FontSize: Double;
+    Bold: Boolean;
+    Italic: Boolean;
+    Underline: Boolean;
+    Capitals: TPowerPointCapitals;
+    Color: string;
+    FontName: string;
+
+    /// The style of text with no formatting at all: 18 point, black.
+    class function Default: TPowerPointTextStyle; static;
+  end;
+
+  /// <summary>
+  /// The paragraph formatting a paragraph is shown with, resolved through the
+  /// same chain as TPowerPointTextStyle. MarginLeft and Indent are in EMU
+  /// (Indent is negative for a hanging bullet). LineSpacing is a factor of
+  /// single spacing; when LineSpacingPoints is above zero it is an exact line
+  /// height instead. SpaceBefore and SpaceAfter are in points. BulletSize is
+  /// the bullet's size as a factor of the text size. TextStyle is
+  /// the style of the paragraph's level, which runs start from; an empty
+  /// paragraph takes its height from it.
+  /// </summary>
+  TPowerPointParagraphFormat = record
+  public
+    Alignment: TPowerPointTextAlignment;
+    MarginLeft: Int64;
+    Indent: Int64;
+    BulletKind: TPowerPointBulletKind;
+    BulletChar: string;
+    BulletColor: string;
+    BulletSize: Double;
+    AutoNumberScheme: string;
+    AutoNumberStart: Integer;
+    LineSpacing: Double;
+    LineSpacingPoints: Double;
+    SpaceBefore: Double;
+    SpaceAfter: Double;
+    TextStyle: TPowerPointTextStyle;
+
+    class function Default: TPowerPointParagraphFormat; static;
+  end;
+
+  /// <summary>
+  /// How a shape is drawn, resolved through the shape, its layout and master
+  /// placeholders and the theme's style matrix (p:style). Geometry is the
+  /// preset name (rect, ellipse, roundRect, line, ...) or 'custom'. Rotation
+  /// is in degrees clockwise. The insets are in EMU. FontScale and
+  /// LineSpacingReduction come from normAutofit (1 and 0 when the text fits).
+  /// The crop fractions cut a picture: 0.1 removes a tenth on that side.
+  /// </summary>
+  TPowerPointShapeFormat = record
+  public
+    Fill: TPowerPointFill;
+    Line: TPowerPointLine;
+    Geometry: string;
+    Rotation: Double;
+    FlipHorizontal: Boolean;
+    FlipVertical: Boolean;
+    Anchor: TPowerPointTextAnchor;
+    InsetLeft: Int64;
+    InsetTop: Int64;
+    InsetRight: Int64;
+    InsetBottom: Int64;
+    WrapText: Boolean;
+    FontScale: Double;
+    LineSpacingReduction: Double;
+    CropLeft: Double;
+    CropTop: Double;
+    CropRight: Double;
+    CropBottom: Double;
+
+    class function Default: TPowerPointShapeFormat; static;
+  end;
+
   IPowerPointRun = interface
     ['{7E31A6C2-9B44-4D18-8A5F-2C6E90D1B3A7}']
     function GetText: string;
@@ -85,6 +245,7 @@ type
     procedure SetFontSize(const Value: Integer);
     function GetFontColor: string;
     procedure SetFontColor(const Value: string);
+    function GetStyle: TPowerPointTextStyle;
 
     property Text: string read GetText write SetText;
     property Bold: Boolean read GetBold write SetBold;
@@ -93,6 +254,13 @@ type
     property FontName: string read GetFontName write SetFontName;
     property FontSize: Integer read GetFontSize write SetFontSize;
     property FontColor: string read GetFontColor write SetFontColor;
+
+    /// <summary>
+    /// The formatting the run is shown with. The properties above hold what
+    /// the run states itself; Style adds what it inherits. Setting one of
+    /// them changes Style as well.
+    /// </summary>
+    property Style: TPowerPointTextStyle read GetStyle;
   end;
 
   IPowerPointParagraph = interface
@@ -105,28 +273,76 @@ type
     procedure SetBullet(const Value: Boolean);
     function GetIndentLevel: Integer;
     procedure SetIndentLevel(const Value: Integer);
+    function GetFormat: TPowerPointParagraphFormat;
 
     property Text: string read GetText;
     property RunCount: Integer read GetRunCount;
     property Runs[Index: Integer]: IPowerPointRun read GetRun;
+
+    /// <summary>
+    /// True when the paragraph states a bullet or number of its own.
+    /// Format.BulletKind tells whether it shows one, inherited ones included.
+    /// </summary>
     property Bullet: Boolean read GetBullet write SetBullet;
     property IndentLevel: Integer read GetIndentLevel write SetIndentLevel;
+
+    /// <summary>
+    /// The paragraph formatting the paragraph is shown with, inherited
+    /// formatting included.
+    /// </summary>
+    property Format: TPowerPointParagraphFormat read GetFormat;
+  end;
+
+  /// <summary>
+  /// One cell of a table: its paragraphs and how it is drawn, the table
+  /// style (first row, banded rows) already applied. GridSpan and RowSpan
+  /// are 1 for a cell that is not merged; IsMerged is True for a cell that a
+  /// merged neighbour covers, which is not drawn.
+  /// </summary>
+  IPowerPointTableCell = interface
+    ['{7E31A6C2-9B44-4D18-8A5F-2C6E90D1B3AD}']
+    function GetParagraphCount: Integer;
+    function GetParagraph(Index: Integer): IPowerPointParagraph;
+    function GetText: string;
+    function GetFill: TPowerPointFill;
+    function GetBorder(Side: TPowerPointBorderSide): TPowerPointLine;
+    function GetGridSpan: Integer;
+    function GetRowSpan: Integer;
+    function GetIsMerged: Boolean;
+    function GetAnchor: TPowerPointTextAnchor;
+
+    property ParagraphCount: Integer read GetParagraphCount;
+    property Paragraphs[Index: Integer]: IPowerPointParagraph read GetParagraph;
+    property Text: string read GetText;
+    property Fill: TPowerPointFill read GetFill;
+    property Borders[Side: TPowerPointBorderSide]: TPowerPointLine read GetBorder;
+    property GridSpan: Integer read GetGridSpan;
+    property RowSpan: Integer read GetRowSpan;
+    property IsMerged: Boolean read GetIsMerged;
+    property Anchor: TPowerPointTextAnchor read GetAnchor;
   end;
 
   /// <summary>
   /// The text of a table (a:tbl in a graphic frame), one string per cell with
   /// the cell's paragraphs joined by line breaks. A merged cell's covered
-  /// neighbours are empty.
+  /// neighbours are empty. Cells, ColumnWidths and RowHeights (in EMU) give
+  /// what a renderer needs to draw it.
   /// </summary>
   IPowerPointTable = interface
     ['{7E31A6C2-9B44-4D18-8A5F-2C6E90D1B3AB}']
     function GetRowCount: Integer;
     function GetColCount: Integer;
     function GetCellText(Row, Col: Integer): string;
+    function GetCell(Row, Col: Integer): IPowerPointTableCell;
+    function GetColumnWidth(Col: Integer): Int64;
+    function GetRowHeight(Row: Integer): Int64;
 
     property RowCount: Integer read GetRowCount;
     property ColCount: Integer read GetColCount;
     property CellText[Row, Col: Integer]: string read GetCellText;
+    property Cells[Row, Col: Integer]: IPowerPointTableCell read GetCell;
+    property ColumnWidths[Col: Integer]: Int64 read GetColumnWidth;
+    property RowHeights[Row: Integer]: Int64 read GetRowHeight;
   end;
 
   /// <summary>
@@ -150,6 +366,8 @@ type
     function GetText: string;
     function GetPicture: TPowerPointPicture;
     function GetTable: IPowerPointTable;
+    function GetHasBounds: Boolean;
+    function GetFormat: TPowerPointShapeFormat;
 
     property Id: Integer read GetId;
     property Name: string read GetName;
@@ -171,6 +389,17 @@ type
     /// A placeholder without one takes its place from the slide layout.
     /// </summary>
     property HasGeometry: Boolean read GetHasGeometry;
+
+    /// <summary>
+    /// True when the shape has a position, its own or one inherited from the
+    /// matching placeholder of the slide layout or master.
+    /// </summary>
+    property HasBounds: Boolean read GetHasBounds;
+
+    /// <summary>
+    /// The position and size on the slide: the shape's own, or else the one
+    /// it inherits (see HasBounds).
+    /// </summary>
     property Bounds: TPowerPointBounds read GetBounds;
     property ParagraphCount: Integer read GetParagraphCount;
     property Paragraphs[Index: Integer]: IPowerPointParagraph read GetParagraph;
@@ -181,6 +410,12 @@ type
     /// The table of a Table shape, nil for every other kind.
     /// </summary>
     property Table: IPowerPointTable read GetTable;
+
+    /// <summary>
+    /// How the shape is drawn: fill, outline, geometry, rotation and the
+    /// layout of its text, inherited formatting included.
+    /// </summary>
+    property Format: TPowerPointShapeFormat read GetFormat;
   end;
 
   IPowerPointSlide = interface
@@ -195,6 +430,9 @@ type
     function GetShapeCount: Integer;
     function GetShape(Index: Integer): IPowerPointShape;
     function GetNotes: string;
+    function GetBackground: TPowerPointFill;
+    function GetInheritedShapeCount: Integer;
+    function GetInheritedShape(Index: Integer): IPowerPointShape;
     function AddTextBox(const Bounds: TPowerPointBounds; const Text: string): IPowerPointShape;
     function AddPicture(const Bounds: TPowerPointBounds; const Picture: TPowerPointPicture): IPowerPointShape;
 
@@ -219,6 +457,22 @@ type
     /// paragraphs joined by line breaks.
     /// </summary>
     property Notes: string read GetNotes;
+
+    /// <summary>
+    /// The background the slide is shown with: its own, or else the slide
+    /// layout's, or else the slide master's. White for a slide that was not
+    /// read from a file.
+    /// </summary>
+    property Background: TPowerPointFill read GetBackground;
+
+    /// <summary>
+    /// The shapes of the slide master and the slide layout that show on the
+    /// slide behind its own shapes: logos, bars and other decoration, master
+    /// shapes first. Placeholders are not among them. Empty when the layout
+    /// or the slide hides the master graphics (showMasterSp="0").
+    /// </summary>
+    property InheritedShapeCount: Integer read GetInheritedShapeCount;
+    property InheritedShapes[Index: Integer]: IPowerPointShape read GetInheritedShape;
   end;
 
   IPowerPointPresentation = interface
@@ -269,6 +523,15 @@ const
   StandardWidth = 9144000;
   SlideHeight = 6858000;
 
+  DefaultFontSize = 18;
+  DefaultTextColor = '000000';
+  DefaultGeometry = 'rect';
+
+  /// a:bodyPr insets when a shape states none: 0.1 inch left and right,
+  /// 0.05 inch top and bottom.
+  DefaultHorizontalInset = 91440;
+  DefaultVerticalInset = 45720;
+
 class function TPowerPointPresentationFactory.CreatePresentation: IPowerPointPresentation;
 begin
   Result := TPowerPointPresentation.Create;
@@ -308,6 +571,108 @@ class function TPowerPointPicture.Create(const Data: TBytes; const Extension: st
 begin
   Result.Data := Data;
   Result.Extension := Extension;
+end;
+
+{ TPowerPointGradientStop }
+
+class function TPowerPointGradientStop.Create(const Position: Double; const Color: string;
+                                              const Opacity: Double): TPowerPointGradientStop;
+begin
+  Result.Position := Position;
+  Result.Color := Color;
+  Result.Opacity := Opacity;
+end;
+
+{ TPowerPointFill }
+
+class function TPowerPointFill.None: TPowerPointFill;
+begin
+  Result := Default(TPowerPointFill);
+  Result.Kind := TPowerPointFillKind.None;
+  Result.Opacity := 1;
+  Result.FocusX := 0.5;
+  Result.FocusY := 0.5;
+end;
+
+class function TPowerPointFill.Solid(const Color: string; const Opacity: Double): TPowerPointFill;
+begin
+  Result := None;
+  Result.Kind := TPowerPointFillKind.Solid;
+  Result.Color := Color;
+  Result.Opacity := Opacity;
+end;
+
+{ TPowerPointLine }
+
+class function TPowerPointLine.None: TPowerPointLine;
+begin
+  Result.Visible := False;
+  Result.Color := '';
+  Result.Width := 0;
+end;
+
+class function TPowerPointLine.Create(const Color: string; const Width: Int64): TPowerPointLine;
+begin
+  Result.Visible := True;
+  Result.Color := Color;
+  Result.Width := Width;
+end;
+
+{ TPowerPointTextStyle }
+
+class function TPowerPointTextStyle.Default: TPowerPointTextStyle;
+begin
+  Result.FontSize := DefaultFontSize;
+  Result.Bold := False;
+  Result.Italic := False;
+  Result.Underline := False;
+  Result.Capitals := TPowerPointCapitals.None;
+  Result.Color := DefaultTextColor;
+  Result.FontName := '';
+end;
+
+{ TPowerPointParagraphFormat }
+
+class function TPowerPointParagraphFormat.Default: TPowerPointParagraphFormat;
+begin
+  Result.Alignment := TPowerPointTextAlignment.Left;
+  Result.MarginLeft := 0;
+  Result.Indent := 0;
+  Result.BulletKind := TPowerPointBulletKind.None;
+  Result.BulletChar := '';
+  Result.BulletColor := '';
+  Result.BulletSize := 1;
+  Result.AutoNumberScheme := '';
+  Result.AutoNumberStart := 1;
+  Result.LineSpacing := 1;
+  Result.LineSpacingPoints := 0;
+  Result.SpaceBefore := 0;
+  Result.SpaceAfter := 0;
+  Result.TextStyle := TPowerPointTextStyle.Default;
+end;
+
+{ TPowerPointShapeFormat }
+
+class function TPowerPointShapeFormat.Default: TPowerPointShapeFormat;
+begin
+  Result.Fill := TPowerPointFill.None;
+  Result.Line := TPowerPointLine.None;
+  Result.Geometry := DefaultGeometry;
+  Result.Rotation := 0;
+  Result.FlipHorizontal := False;
+  Result.FlipVertical := False;
+  Result.Anchor := TPowerPointTextAnchor.Top;
+  Result.InsetLeft := DefaultHorizontalInset;
+  Result.InsetTop := DefaultVerticalInset;
+  Result.InsetRight := DefaultHorizontalInset;
+  Result.InsetBottom := DefaultVerticalInset;
+  Result.WrapText := True;
+  Result.FontScale := 1;
+  Result.LineSpacingReduction := 0;
+  Result.CropLeft := 0;
+  Result.CropTop := 0;
+  Result.CropRight := 0;
+  Result.CropBottom := 0;
 end;
 
 { TPowerPointSection }

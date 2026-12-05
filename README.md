@@ -459,6 +459,7 @@ Examples/      - Demo application
 - Table text, pictures with their bytes and position, speaker notes
 - Sections and slide size
 - Text boxes and pictures at an explicit position when writing
+- Layout, master and theme inheritance: placeholder positions, text size, colour, font, alignment and bullets, scheme colours through the colour map, backgrounds and master graphics
 - A slide as a 1920 x 1080 HTML page (`TPowerPointSlideHtml`)
 - Metadata (author, title, dates)
 
@@ -474,7 +475,9 @@ Presentation.SaveToFile('report.pptx');
 
 ### Reading Slides
 
-`Shapes` lists every shape of a slide in reading order: the order of the shape tree, which is what PowerPoint's Reading Order pane shows and a screen reader follows. The shapes of a group stand in the group's place, with their bounds mapped through the group transform to slide coordinates. Bounds are in EMU (914400 per inch). A placeholder that takes its position from the slide layout has `HasGeometry = False`. A line break inside a paragraph (`a:br`, Shift+Enter in PowerPoint) is read as a line break in the text. Saving a presentation writes each slide's title and body plus the shapes added with `AddTextBox` and `AddPicture`; shapes that were read are not written a second time.
+`Shapes` lists every shape of a slide in reading order: the order of the shape tree, which is what PowerPoint's Reading Order pane shows and a screen reader follows. The shapes of a group stand in the group's place, with their bounds mapped through the group transform to slide coordinates. Bounds are in EMU (914400 per inch). A placeholder that takes its position from the slide layout has `HasGeometry = False` and `HasBounds = True`; its `Bounds` are those of the layout placeholder with the same `idx` (else the same type), or else of the master placeholder of its type.
+
+What a shape is shown with is resolved through the slide layout, the slide master and the theme, as PowerPoint does. `Shape.Format` gives the fill, outline, geometry, rotation, text anchor and insets, including `p:style` references into the theme. `Paragraph.Format` gives alignment, indents, spacing and the bullet or number, and `Run.Style` the size, colour, font, bold, italic, underline and capitals, inherited through the shape's list style, the layout and master placeholders and the master text styles. Scheme colours go through the colour map (`p:clrMap`, overridden per layout or slide) and the theme, with tints, shades and luminance changes applied. `Slide.Background` is the slide's own background or the layout's or the master's, and `Slide.InheritedShapes` holds the master and layout graphics that show behind the slide. Tables carry their cells with fill, borders and text formatting from the table style. A run's own properties (`FontSize`, `FontColor`, ...) still hold only what the file states for that run. A line break inside a paragraph (`a:br`, Shift+Enter in PowerPoint) is read as a line break in the text. Saving a presentation writes each slide's title and body plus the shapes added with `AddTextBox` and `AddPicture`; shapes that were read are not written a second time.
 
 ```pascal
 uses
@@ -504,15 +507,20 @@ end;
 
 ### Rendering a Slide as HTML
 
-`TPowerPointSlideHtml.Render` turns a slide into a self-contained HTML document of 1920 x 1080 pixels, which a headless browser can turn into an image. The slide is scaled to fit and centred, so a 4:3 slide gets bars left and right. Shapes that state their own position are placed: text with its run formatting (a colour only as six hex digits, a font name only when it holds letters, digits, spaces, hyphens and underscores), pictures as data URIs and tables as HTML tables. Placeholders that take their position from the layout are left out.
+`TPowerPointSlideHtml.Render` turns a slide into a self-contained HTML document of 1920 x 1080 pixels, which a headless browser can turn into an image. The slide is scaled to fit and centred, so a 4:3 slide gets bars left and right. The page shows the background (colour, gradient or picture, duotone included), the master and layout graphics and every shape at its own or inherited position: text with its resolved formatting and bullets, shapes with fill, outline, rotation and basic geometry, lines, cropped pictures as data URIs and tables as HTML tables. A colour reaches the page only as six hex digits and a font name only when it holds letters, digits, spaces, hyphens and underscores. Charts, SmartArt diagrams, other objects and pictures in formats a browser cannot show (EMF, WMF) become placeholder boxes; the overload with `out Warnings` lists them.
 
 ```pascal
 uses
   Office4D.PowerPoint,
   Office4D.PowerPoint.SlideHtml;
 
-TFile.WriteAllText('slide1.html', TPowerPointSlideHtml.Render(Deck, 0), TEncoding.UTF8);
+var Warnings: TArray<TPowerPointSlideHtmlWarning>;
+TFile.WriteAllText('slide1.html', TPowerPointSlideHtml.Render(Deck, 0, Warnings), TEncoding.UTF8);
+for var Warning in Warnings do
+  WriteLn(Warning.Detail);
 ```
+
+`Tests/Review/review-slides.ps1` renders every sample deck in `Tests/Samples/PowerPoint` and puts each slide's HTML screenshot (Playwright) next to PowerPoint's own export (`Slide.Export`) in `Tests/out/index.html`, for review by eye. It needs PowerPoint, Node.js and Playwright's Chromium.
 
 ## Requirements
 

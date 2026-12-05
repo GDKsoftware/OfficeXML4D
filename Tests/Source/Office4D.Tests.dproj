@@ -163,6 +163,16 @@
         <DCCReference Include="..\..\Source\Excel\Office4D.Excel.Workbook.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Model.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.XmlChildren.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Parts.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Theme.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Colors.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Fills.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Layouts.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.TextStyles.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Paragraphs.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Tables.pas"/>
+        <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Css.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Reader.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Writer.pas"/>
         <DCCReference Include="..\..\Source\PowerPoint\Office4D.PowerPoint.Presentation.pas"/>
@@ -195,6 +205,9 @@
         <DCCReference Include="Office4D.Tests.PowerPoint.Sample.pas"/>
         <DCCReference Include="Office4D.Tests.PowerPoint.Shapes.pas"/>
         <DCCReference Include="Office4D.Tests.PowerPoint.SlideHtml.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.Inheritance.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.SampleFidelity.pas"/>
+        <DCCReference Include="Office4D.Tests.PowerPoint.SlideHtmlFidelity.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.Notes.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.RemoveSheet.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.ClearColumnRow.pas"/>
