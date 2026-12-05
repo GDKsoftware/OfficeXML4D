@@ -14,6 +14,12 @@ type
   /// </summary>
   TPowerPointCss = record
   public
+    /// <summary>
+    /// The highest number an a:buAutoNum list can start at (ST_TextBulletStartAtNum).
+    /// Above it AutoNumber writes arabic digits, so a label stays short.
+    /// </summary>
+    const MaxAutoNumber = 32767;
+
     class function IsHexColor(const Value: string): Boolean; static;
     class function IsSafeFontName(const Value: string): Boolean; static;
 
@@ -229,7 +235,11 @@ end;
 class function TPowerPointCss.AutoNumber(const Scheme: string; const Value: Integer): string;
 begin
   var Digits: string;
-  if Scheme.StartsWith(SchemeAlphaLower) or Scheme.StartsWith(SchemeAlphaUpper) then
+  if Value > MaxAutoNumber then
+  begin
+    Digits := Value.ToString;
+  end
+  else if Scheme.StartsWith(SchemeAlphaLower) or Scheme.StartsWith(SchemeAlphaUpper) then
   begin
     const LetterIndex = (Max(Value, 1) - 1) mod AlphabetLength;
     const Repeats = (Max(Value, 1) - 1) div AlphabetLength + 1;

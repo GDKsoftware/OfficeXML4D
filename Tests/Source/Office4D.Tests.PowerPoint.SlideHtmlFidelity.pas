@@ -79,7 +79,15 @@ type
     [TestCase('Alpha upper both', 'alphaUcParenBoth,1,(A)')]
     [TestCase('Roman upper', 'romanUcPeriod,4,IV.')]
     [TestCase('Roman lower plain', 'romanLcPlain,9,ix')]
+    [TestCase('Alpha above the schema limit', 'alphaLcPeriod,2147483647,2147483647.')]
+    [TestCase('Roman above the schema limit', 'romanUcPeriod,40000,40000.')]
     procedure AutoNumberLabel_Scheme_IsFormatted(const Scheme: string; const Value: Integer; const Expected: string);
+
+    [Test]
+    [TestCase('Huge', '2147483647,32767.')]
+    [TestCase('Negative', '-5,1.')]
+    [TestCase('Not a number', 'abc,1.')]
+    procedure AutoNumber_StartAt_IsClampedToTheSchemaRange(const StartAt, Expected: string);
 
     [Test]
     [TestCase('Red at half luminance', '<a:srgbClr val="FF0000"><a:lumMod val="50000"/></a:srgbClr>,800000')]
@@ -114,6 +122,9 @@ const
     '<p:sp><p:nvSpPr><p:cNvPr id="6" name="Box"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>' +
     '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm></p:spPr>' +
     '<p:txBody><a:bodyPr/><a:lstStyle/>%s</p:txBody></p:sp>';
+
+  StartAtParagraphFormat =
+    '<a:p><a:pPr><a:buAutoNum type="arabicPeriod" startAt="%s"/></a:pPr><a:r><a:t>Punt</a:t></a:r></a:p>';
 
   NumberedParagraphFormat =
     '<a:p><a:pPr lvl="%d" marL="457200" indent="-457200"><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:t>%s</a:t></a:r></a:p>';
@@ -315,6 +326,16 @@ procedure TPowerPointSlideHtmlFidelityTests.AutoNumberLabel_Scheme_IsFormatted(c
                                                                                  const Expected: string);
 begin
   Assert.AreEqual(Expected, TPowerPointCss.AutoNumber(Scheme, Value));
+end;
+
+procedure TPowerPointSlideHtmlFidelityTests.AutoNumber_StartAt_IsClampedToTheSchemaRange(const StartAt, Expected: string);
+begin
+  FDeck.SlideShapes := Format(TextBoxFormat, [Format(StartAtParagraphFormat, [StartAt]) +
+                                              Format(StartAtParagraphFormat, [StartAt])]);
+
+  const Html = RenderDeck;
+
+  Assert.Contains(Html, Format('>%s</span><span>Punt', [Expected]));
 end;
 
 procedure TPowerPointSlideHtmlFidelityTests.ColorTransform_Literal_ResolvesToHex(const ColorXml, Expected: string);

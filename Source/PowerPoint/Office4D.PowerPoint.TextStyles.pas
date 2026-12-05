@@ -50,6 +50,7 @@ implementation
 uses
   System.SysUtils,
   System.Math,
+  Office4D.PowerPoint.Css,
   Office4D.PowerPoint.XmlChildren;
 
 const
@@ -244,7 +245,7 @@ begin
     Format.AutoNumberScheme := Bullet.Attribute(AttributeType);
     if Format.AutoNumberScheme.IsEmpty then
       Format.AutoNumberScheme := DefaultAutoNumberScheme;
-    Format.AutoNumberStart := StrToIntDef(Bullet.Attribute(AttributeStartAt), 1);
+    Format.AutoNumberStart := EnsureRange(StrToIntDef(Bullet.Attribute(AttributeStartAt), 1), 1, TPowerPointCss.MaxAutoNumber);
   end
   else
   begin
