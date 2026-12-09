@@ -23,7 +23,24 @@ type
   /// The kind of result a formula cell caches. Text and Error are read through
   /// AsString, Boolean through AsBoolean and Number through AsFloat.
   TExcelCachedValueType = (None, Number, Text, Boolean, Error);
+  /// Default writes no orientation, so the spreadsheet application uses its own (portrait).
+  TExcelPageOrientation = (Default, Portrait, Landscape);
   {$SCOPEDENUMS OFF}
+
+  /// Print margins of a sheet in inches, as SpreadsheetML stores them. Header and
+  /// Footer are the distances from the page edge to the header and footer.
+  TExcelPageMargins = record
+    Left: Double;
+    Right: Double;
+    Top: Double;
+    Bottom: Double;
+    Header: Double;
+    Footer: Double;
+
+    class function Create(const Left, Right, Top, Bottom, Header, Footer: Double): TExcelPageMargins; static;
+    /// Excel's "Normal" margins: 0.7" left and right, 0.75" top and bottom, 0.3" header and footer.
+    class function Normal: TExcelPageMargins; static;
+  end;
 
   IExcelCell = interface;
   IExcelSheet = interface;
@@ -150,6 +167,14 @@ type
     function GetNote(const Address: string): string;
     procedure SetNote(const Address: string; const Value: string);
 
+    function GetPageOrientation: TExcelPageOrientation;
+    procedure SetPageOrientation(const Value: TExcelPageOrientation);
+    function GetPageMargins: TExcelPageMargins;
+    procedure SetPageMargins(const Value: TExcelPageMargins);
+    function GetHasPageMargins: Boolean;
+    function GetFitToPageWidth: Boolean;
+    procedure SetFitToPageWidth(const Value: Boolean);
+
     procedure ClearColumn(const Column: string);
     procedure ClearRow(const Row: Integer);
     procedure DeleteColumn(const Column: string);
@@ -171,6 +196,15 @@ type
     property FrozenRows: Integer read GetFrozenRows;
     property FrozenColumns: Integer read GetFrozenColumns;
     property Note[const Address: string]: string read GetNote write SetNote;
+    /// The paper orientation when the sheet is printed.
+    property PageOrientation: TExcelPageOrientation read GetPageOrientation write SetPageOrientation;
+    /// The print margins. Until they are set, HasPageMargins is False, PageMargins
+    /// returns TExcelPageMargins.Normal and the file carries no margins.
+    property PageMargins: TExcelPageMargins read GetPageMargins write SetPageMargins;
+    property HasPageMargins: Boolean read GetHasPageMargins;
+    /// Shrinks the printout so all columns fit on one page width; the rows continue
+    /// on as many pages as needed.
+    property FitToPageWidth: Boolean read GetFitToPageWidth write SetFitToPageWidth;
     /// Extent of the populated area, derived from the cells present in the sheet.
     /// LastRow and LastColumn are 1-based and 0 for an empty sheet; UsedRange is an
     /// A1-style range such as 'B2:D10' and '' for an empty sheet.
@@ -223,6 +257,23 @@ implementation
 
 uses
   Office4D.Excel.Workbook;
+
+{ TExcelPageMargins }
+
+class function TExcelPageMargins.Create(const Left, Right, Top, Bottom, Header, Footer: Double): TExcelPageMargins;
+begin
+  Result.Left := Left;
+  Result.Right := Right;
+  Result.Top := Top;
+  Result.Bottom := Bottom;
+  Result.Header := Header;
+  Result.Footer := Footer;
+end;
+
+class function TExcelPageMargins.Normal: TExcelPageMargins;
+begin
+  Result := Create(0.7, 0.7, 0.75, 0.75, 0.3, 0.3);
+end;
 
 { TExcelWorkbookFactory }
 

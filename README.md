@@ -247,6 +247,12 @@ begin
   Sheet.Cell['E1'].AsString := 'Merged Header';
   Sheet.MergeCells('E1:G1');
 
+  // Page setup for printing: orientation, margins in inches (left, right, top,
+  // bottom, header, footer) and fitting all columns on one page width
+  Sheet.PageOrientation := TExcelPageOrientation.Landscape;
+  Sheet.PageMargins := TExcelPageMargins.Create(0.25, 0.25, 0.75, 0.75, 0.3, 0.3);
+  Sheet.FitToPageWidth := True;
+
   // Font, border and cell styling
   Sheet.Cell['A4'].AsString := 'Computer';
   Sheet.Cell['A4'].Italic := True;
@@ -404,6 +410,7 @@ Examples/      - Demo application
 - Column widths
 - Merged cells
 - Freeze panes
+- Page setup: orientation, margins, fit to page width
 - Cell notes (legacy comments, plain text)
 - Shared strings optimization
 - Metadata (author, title, dates)

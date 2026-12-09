@@ -84,6 +84,9 @@ type
     procedure ParseSheet(const Sheet: TExcelSheet; const Xml: string);
     procedure ParseFrozenPane(const Sheet: TExcelSheet; const Xml, Prefix: string);
     function SplitCountOf(const Split: string): Integer;
+    procedure ParsePageSetup(const Sheet: TExcelSheet; const Xml, Prefix: string);
+    procedure ParsePageMargins(const Sheet: TExcelSheet; const Xml, Prefix: string);
+    function ReadInches(const Element: TXmlElement; const AttributeName: string): Double;
     procedure ParseColumnWidths(const Sheet: TExcelSheet; const Xml, Prefix: string);
     procedure ParseSheetData(const Sheet: TExcelSheet; const Xml, Prefix: string);
     procedure ReadRows(const Sheet: TExcelSheet; const SheetDataXml, Prefix: string; const Cells: TList<TCellXml>);
@@ -737,6 +740,7 @@ begin
   ParseColumnWidths(Sheet, Xml, Prefix);
   ParseSheetData(Sheet, Xml, Prefix);
   ParseMergedCells(Sheet, Xml, Prefix);
+  ParsePageSetup(Sheet, Xml, Prefix);
 end;
 
 procedure TExcelWorkbookReader.ParseFrozenPane(const Sheet: TExcelSheet; const Xml, Prefix: string);
@@ -765,6 +769,53 @@ function TExcelWorkbookReader.SplitCountOf(const Split: string): Integer;
 begin
   const SplitPosition = StrToFloatDef(Split, 0, TFormatSettings.Invariant);
   Result := Trunc(SplitPosition);
+end;
+
+procedure TExcelWorkbookReader.ParsePageSetup(const Sheet: TExcelSheet; const Xml, Prefix: string);
+begin
+  ParsePageMargins(Sheet, Xml, Prefix);
+
+  var Element: TXmlElement;
+  var FitToPage := False;
+  if TXml.TryFindElement(Xml, Prefix + 'pageSetUpPr', Element) then
+    FitToPage := TXml.BooleanOf(Element.Attribute('fitToPage'), False);
+
+  if not TXml.TryFindElement(Xml, Prefix + 'pageSetup', Element) then
+    Exit;
+
+  const Orientation = Element.Attribute('orientation');
+  if Orientation = 'landscape' then
+    Sheet.PageOrientation := TExcelPageOrientation.Landscape
+  else if Orientation = 'portrait' then
+    Sheet.PageOrientation := TExcelPageOrientation.Portrait;
+
+  // FitToPageWidth means exactly: one page wide (fitToWidth 1, also when left out) and fitToHeight 0.
+  const FitToWidth = Element.Attribute('fitToWidth');
+  const FitToHeight = Element.Attribute('fitToHeight');
+  const IsOnePageWide = (StrToIntDef(FitToWidth, 1) = 1);
+  const IsHeightUnlimited = (FitToHeight = '0');
+  Sheet.FitToPageWidth := FitToPage and IsOnePageWide and IsHeightUnlimited;
+end;
+
+procedure TExcelWorkbookReader.ParsePageMargins(const Sheet: TExcelSheet; const Xml, Prefix: string);
+begin
+  var Element: TXmlElement;
+  if not TXml.TryFindElement(Xml, Prefix + 'pageMargins', Element) then
+    Exit;
+
+  const Left = ReadInches(Element, 'left');
+  const Right = ReadInches(Element, 'right');
+  const Top = ReadInches(Element, 'top');
+  const Bottom = ReadInches(Element, 'bottom');
+  const Header = ReadInches(Element, 'header');
+  const Footer = ReadInches(Element, 'footer');
+  Sheet.PageMargins := TExcelPageMargins.Create(Left, Right, Top, Bottom, Header, Footer);
+end;
+
+function TExcelWorkbookReader.ReadInches(const Element: TXmlElement; const AttributeName: string): Double;
+begin
+  const Inches = Element.Attribute(AttributeName);
+  Result := StrToFloatDef(Inches, 0, TFormatSettings.Invariant);
 end;
 
 procedure TExcelWorkbookReader.ParseColumnWidths(const Sheet: TExcelSheet; const Xml, Prefix: string);
