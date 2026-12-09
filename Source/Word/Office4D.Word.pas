@@ -130,7 +130,30 @@ type
     procedure SetLineSpacing(const Value: TLineSpacing);
     function GetIndent: TParagraphIndent;
     procedure SetIndent(const Value: TParagraphIndent);
+    function GetKeepWithNext: Boolean;
+    procedure SetKeepWithNext(const Value: Boolean);
+    function GetShading: string;
+    procedure SetShading(const Value: string);
+    function GetBorder: TTableBorder;
+    procedure SetBorder(const Value: TTableBorder);
+    function GetBorderSpace: Integer;
+    procedure SetBorderSpace(const Value: Integer);
 
+    /// True keeps the paragraph on the same page as the one after it, so a
+    /// heading is never left alone at the bottom of a page.
+    property KeepWithNext: Boolean read GetKeepWithNext write SetKeepWithNext;
+    /// Background of the whole paragraph, a hex RGB string such as 'F2F2F2';
+    /// empty (the default) leaves it unshaded. The shading fills the paragraph
+    /// from its left indent to its right indent, not just the text, and
+    /// consecutive paragraphs with the same shading, border and indents join
+    /// into one block.
+    property Shading: string read GetShading write SetShading;
+    /// A box round the paragraph (all four sides); a Style of None, the
+    /// default, draws none. Consecutive paragraphs with the same border join
+    /// into one box.
+    property Border: TTableBorder read GetBorder write SetBorder;
+    /// Distance in points between the box and the text.
+    property BorderSpace: Integer read GetBorderSpace write SetBorderSpace;
     property Text: string read GetText;
     property RunCount: Integer read GetRunCount;
     property Runs[Index: Integer]: IWordRun read GetRun;
@@ -148,10 +171,30 @@ type
     procedure SetShading(const Value: string);
     function GetWidth: Integer;
     procedure SetWidth(const Value: Integer);
+    function GetBold: Boolean;
+    procedure SetBold(const Value: Boolean);
+    function GetItalic: Boolean;
+    procedure SetItalic(const Value: Boolean);
+    function GetAlignment: TParagraphAlignment;
+    procedure SetAlignment(const Value: TParagraphAlignment);
+    function GetFontName: string;
+    procedure SetFontName(const Value: string);
+    function GetFontSize: Integer;
+    procedure SetFontSize(const Value: Integer);
+    function GetFontColor: string;
+    procedure SetFontColor(const Value: string);
 
     property Text: string read GetText write SetText;
     property Shading: string read GetShading write SetShading;
     property Width: Integer read GetWidth write SetWidth;
+    /// Formatting of the cell's text. FontSize is in half-points, as for a run;
+    /// 0 keeps the document default. FontColor is a hex RGB string such as 'FF0000'.
+    property Bold: Boolean read GetBold write SetBold;
+    property Italic: Boolean read GetItalic write SetItalic;
+    property Alignment: TParagraphAlignment read GetAlignment write SetAlignment;
+    property FontName: string read GetFontName write SetFontName;
+    property FontSize: Integer read GetFontSize write SetFontSize;
+    property FontColor: string read GetFontColor write SetFontColor;
   end;
 
   IWordTable = interface
@@ -162,19 +205,34 @@ type
     function GetBorders: TTableBorders;
     procedure SetBorders(const Value: TTableBorders);
     procedure SetColumnWidths(const Widths: array of Integer);
+    function GetHeaderRows: Integer;
+    procedure SetHeaderRows(const Value: Integer);
+    function GetKeepRowsIntact: Boolean;
+    procedure SetKeepRowsIntact(const Value: Boolean);
 
     property RowCount: Integer read GetRowCount;
     property ColCount: Integer read GetColCount;
     property Cells[Row, Col: Integer]: IWordTableCell read GetCell;
     property Borders: TTableBorders read GetBorders write SetBorders;
+    /// The number of leading rows that repeat at the top of every page the table
+    /// spans. 0 (the default) repeats nothing.
+    property HeaderRows: Integer read GetHeaderRows write SetHeaderRows;
+    /// True keeps each row on one page instead of splitting it across a page
+    /// break. False (the default) leaves Word's own behavior.
+    property KeepRowsIntact: Boolean read GetKeepRowsIntact write SetKeepRowsIntact;
   end;
 
   IWordHeaderFooter = interface
     ['{A1B2C3D4-6666-7777-8888-999900001111}']
     function GetText: string;
     procedure SetText(const Value: string);
+    function GetShowPageNumber: Boolean;
+    procedure SetShowPageNumber(const Value: Boolean);
 
     property Text: string read GetText write SetText;
+    /// True adds a right-aligned "Page X of Y" line below the text. The header
+    /// or footer is written even when Text is empty.
+    property ShowPageNumber: Boolean read GetShowPageNumber write SetShowPageNumber;
   end;
 
   IWordDocument = interface

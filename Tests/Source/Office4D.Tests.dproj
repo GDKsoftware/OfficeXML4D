@@ -173,6 +173,7 @@
         <DCCReference Include="Office4D.Tests.Word.Write.pas"/>
         <DCCReference Include="Office4D.Tests.Word.AlternateContent.pas"/>
         <DCCReference Include="Office4D.Tests.Word.RunContent.pas"/>
+        <DCCReference Include="Office4D.Tests.Word.Tables.pas"/>
         <DCCReference Include="Office4D.Tests.Xml.pas"/>
         <DCCReference Include="Office4D.Tests.PowerPoint.AlternateContent.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.pas"/>

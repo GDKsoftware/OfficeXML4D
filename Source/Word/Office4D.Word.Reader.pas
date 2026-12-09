@@ -285,12 +285,18 @@ end;
 
 procedure TWordDocumentReader.ParseHeaderFooterXml(const XmlContent: string; const Target: IWordHeaderFooter);
 begin
+  var Content := XmlContent;
+  const HasPageNumber = Pos(PageNumberParagraphXml, Content) > 0;
+  if HasPageNumber then
+    Content := StringReplace(Content, PageNumberParagraphXml, '', []);
+
   var Builder := TStringBuilder.Create;
   try
-    for var Match in TRegEx.Matches(XmlContent, TextElementPattern, [roIgnoreCase]) do
+    for var Match in TRegEx.Matches(Content, TextElementPattern, [roIgnoreCase]) do
       Builder.Append(TXml.Unescape(Match.Groups[1].Value));
 
     Target.Text := Builder.ToString;
+    Target.ShowPageNumber := HasPageNumber;
   finally
     Builder.Free;
   end;
