@@ -181,6 +181,7 @@
         <DCCReference Include="Office4D.Tests.Excel.BorderSides.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.FontStyle.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.FreezePanes.pas"/>
+        <DCCReference Include="Office4D.Tests.Excel.PageSetup.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.UsedRange.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.CachedValues.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.InlineStrings.pas"/>

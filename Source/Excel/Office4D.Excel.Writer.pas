@@ -3,6 +3,7 @@ unit Office4D.Excel.Writer;
 interface
 
 uses
+  System.SysUtils,
   System.Generics.Collections,
   System.Zip,
   Office4D.Excel,
@@ -24,6 +25,8 @@ type
     // membership and index lookups go through this map, so neither is a scan.
     FSharedStringIndex: TDictionary<string, Integer>;
 
+    class function InchesText(const Inches: Double): string; static;
+
     function BuildSharedStrings: TList<string>;
     function GetSharedStringIndex(const Value: string): Integer;
     function BuildStyleMap: TDictionary<string, Integer>;
@@ -37,6 +40,7 @@ type
     function GenerateWorkbookRels: string;
     function GenerateSheet(const Sheet: TExcelSheet;
       const StyleMap: TDictionary<string, Integer>): string;
+    procedure AppendPageSetup(const SB: TStringBuilder; const Sheet: TExcelSheet);
     function GenerateComments(const Sheet: TExcelSheet): string;
     function GenerateVmlDrawing(const Sheet: TExcelSheet): string;
     function GenerateSheetRels(const CommentsFileIndex: Integer): string;
@@ -55,7 +59,6 @@ type
 implementation
 
 uses
-  System.SysUtils,
   System.Math,
   System.StrUtils,
   System.RegularExpressions,
@@ -74,7 +77,14 @@ const
   PartSheetPrefix = 'xl/worksheets/sheet';
   PartSheetSuffix = '.xml';
 
+  UnsupportedPageOrientationMessage = 'Unsupported page orientation: %d';
+
 { TExcelWorkbookWriter }
+
+class function TExcelWorkbookWriter.InchesText(const Inches: Double): string;
+begin
+  Result := FormatFloat('0.###', Inches, TFormatSettings.Invariant);
+end;
 
 constructor TExcelWorkbookWriter.Create(const Content: TExcelWorkbookContent);
 begin
@@ -299,6 +309,10 @@ begin
     SB.Append(XmlDeclaration);
     SB.Append('<worksheet xmlns="' + SpreadsheetNs + '" xmlns:r="' + NsOfficeDocumentRelationships + '">');
 
+    // Excel only applies pageSetup's fitToWidth/fitToHeight when fitToPage is set here.
+    if Sheet.FitToPageWidth then
+      SB.Append('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+
     const UsedRange = Sheet.GetUsedRange;
     const HasUsedRange = (UsedRange <> '');
     if HasUsedRange then
@@ -507,6 +521,9 @@ begin
       SB.Append('</mergeCells>');
     end;
 
+    // The schema fixes the order: pageMargins and pageSetup go after mergeCells and before legacyDrawing.
+    AppendPageSetup(SB, Sheet);
+
     // legacyDrawing must come very late in the worksheet element per the CT_Worksheet
     // schema order (after sheetData/mergeCells, before the closing tag). Its r:id always
     // resolves to "rId1" -- see GenerateSheetRels, where the vmlDrawing relationship is
@@ -520,6 +537,33 @@ begin
   finally
     SB.Free;
   end;
+end;
+
+procedure TExcelWorkbookWriter.AppendPageSetup(const SB: TStringBuilder; const Sheet: TExcelSheet);
+begin
+  if Sheet.HasPageMargins then
+  begin
+    const Margins = Sheet.PageMargins;
+    SB.Append(Format('<pageMargins left="%s" right="%s" top="%s" bottom="%s" header="%s" footer="%s"/>',
+                     [InchesText(Margins.Left), InchesText(Margins.Right), InchesText(Margins.Top),
+                      InchesText(Margins.Bottom), InchesText(Margins.Header), InchesText(Margins.Footer)]));
+  end;
+
+  const HasPageSetup = ((Sheet.PageOrientation <> TExcelPageOrientation.Default) or Sheet.FitToPageWidth);
+  if not HasPageSetup then
+    Exit;
+
+  SB.Append('<pageSetup');
+  case Sheet.PageOrientation of
+    TExcelPageOrientation.Default   : ;
+    TExcelPageOrientation.Portrait  : SB.Append(' orientation="portrait"');
+    TExcelPageOrientation.Landscape : SB.Append(' orientation="landscape"');
+  else
+    raise ENotSupportedException.CreateFmt(UnsupportedPageOrientationMessage, [Ord(Sheet.PageOrientation)]);
+  end;
+  if Sheet.FitToPageWidth then
+    SB.Append(' fitToWidth="1" fitToHeight="0"');
+  SB.Append('/>');
 end;
 
 function TExcelWorkbookWriter.GenerateComments(const Sheet: TExcelSheet): string;

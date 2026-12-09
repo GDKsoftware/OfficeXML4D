@@ -146,6 +146,10 @@ type
     FFrozenRows: Integer;
     FFrozenColumns: Integer;
     FNotes: TDictionary<string, string>;
+    FPageOrientation: TExcelPageOrientation;
+    FPageMargins: TExcelPageMargins;
+    FHasPageMargins: Boolean;
+    FFitToPageWidth: Boolean;
     FOwner: TExcelWorkbookContent;
 
     procedure ClearLine(const AIsColumn: Boolean; const AIndex: Integer);
@@ -185,6 +189,14 @@ type
     procedure SetNote(const Address: string; const Value: string);
     function HasNotes: Boolean;
 
+    function GetPageOrientation: TExcelPageOrientation;
+    procedure SetPageOrientation(const Value: TExcelPageOrientation);
+    function GetPageMargins: TExcelPageMargins;
+    procedure SetPageMargins(const Value: TExcelPageMargins);
+    function GetHasPageMargins: Boolean;
+    function GetFitToPageWidth: Boolean;
+    procedure SetFitToPageWidth(const Value: Boolean);
+
     function HasFormulas: Boolean;
     procedure ClearCachedValues;
 
@@ -216,6 +228,10 @@ type
     property FrozenRows: Integer read GetFrozenRows;
     property FrozenColumns: Integer read GetFrozenColumns;
     property Notes: TDictionary<string, string> read FNotes;
+    property PageOrientation: TExcelPageOrientation read GetPageOrientation write SetPageOrientation;
+    property PageMargins: TExcelPageMargins read GetPageMargins write SetPageMargins;
+    property HasPageMargins: Boolean read GetHasPageMargins;
+    property FitToPageWidth: Boolean read GetFitToPageWidth write SetFitToPageWidth;
   end;
 
   /// <summary>
@@ -957,6 +973,7 @@ begin
   FRowHeights := TDictionary<Integer, Double>.Create;
   FMergedRanges := TList<string>.Create;
   FNotes := TDictionary<string, string>.Create;
+  FPageMargins := TExcelPageMargins.Normal;
 end;
 
 destructor TExcelSheet.Destroy;
@@ -1092,6 +1109,42 @@ end;
 procedure TExcelSheet.SetFrozenColumns(const Value: Integer);
 begin
   FFrozenColumns := Value;
+end;
+
+function TExcelSheet.GetPageOrientation: TExcelPageOrientation;
+begin
+  Result := FPageOrientation;
+end;
+
+procedure TExcelSheet.SetPageOrientation(const Value: TExcelPageOrientation);
+begin
+  FPageOrientation := Value;
+end;
+
+function TExcelSheet.GetPageMargins: TExcelPageMargins;
+begin
+  Result := FPageMargins;
+end;
+
+procedure TExcelSheet.SetPageMargins(const Value: TExcelPageMargins);
+begin
+  FPageMargins := Value;
+  FHasPageMargins := True;
+end;
+
+function TExcelSheet.GetHasPageMargins: Boolean;
+begin
+  Result := FHasPageMargins;
+end;
+
+function TExcelSheet.GetFitToPageWidth: Boolean;
+begin
+  Result := FFitToPageWidth;
+end;
+
+procedure TExcelSheet.SetFitToPageWidth(const Value: Boolean);
+begin
+  FFitToPageWidth := Value;
 end;
 
 function TExcelSheet.GetNote(const Address: string): string;

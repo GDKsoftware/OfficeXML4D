@@ -49,6 +49,7 @@ uses
   Office4D.Tests.Excel.BorderSides in 'Office4D.Tests.Excel.BorderSides.pas',
   Office4D.Tests.Excel.FontStyle in 'Office4D.Tests.Excel.FontStyle.pas',
   Office4D.Tests.Excel.FreezePanes in 'Office4D.Tests.Excel.FreezePanes.pas',
+  Office4D.Tests.Excel.PageSetup in 'Office4D.Tests.Excel.PageSetup.pas',
   Office4D.Tests.Excel.Notes in 'Office4D.Tests.Excel.Notes.pas',
   Office4D.Tests.Excel.RemoveSheet in 'Office4D.Tests.Excel.RemoveSheet.pas',
   Office4D.Tests.Excel.ClearColumnRow in 'Office4D.Tests.Excel.ClearColumnRow.pas',
