@@ -8,6 +8,17 @@ uses
   Office4D.Word,
   Office4D.Word.Model;
 
+const
+  /// The pieces of the page number paragraph. The reader recognizes a paragraph
+  /// made of exactly these to restore ShowPageNumber on a document written here;
+  /// a page number made some other way is read as plain text.
+  PageNumberParagraphStartXml = '<w:p><w:pPr><w:jc w:val="right"/></w:pPr>';
+  PageNumberTextStartXml = '<w:r><w:t xml:space="preserve">';
+  PageNumberTextEndXml = '</w:t></w:r>';
+  PageNumberFieldXml = '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
+  PageCountFieldXml = '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
+  PageNumberParagraphEndXml = '</w:p>';
+
 type
   /// <summary>
   /// Turns a TWordDocumentContent into the parts of a .docx and adds them to a
@@ -27,7 +38,12 @@ type
     function GenerateFooterXml: string;
     function GenerateNumberingXml: string;
     function GenerateSettingsXml: string;
-    function GenerateBorderXml(const ElementName: string; const Border: TTableBorder): string;
+    function GenerateBorderXml(const ElementName: string; const Border: TTableBorder;
+      const Space: Integer = -1): string;
+    function GenerateRunPropertiesXml(const FontName: string; const Bold, Italic, Underline: Boolean;
+      const FontSize: Integer; const FontColor: string): string;
+    function GenerateAlignmentXml(const Alignment: TParagraphAlignment): string;
+    function GeneratePageNumberXml(const Format: string): string;
     function GenerateParagraphBorderXml(const Border: TTableBorder; Space: Integer): string;
     function GenerateTableXml(const Table: IWordTable): string;
     function GenerateCellParagraphXml(const Cell: TWordTableCell): string;
@@ -345,16 +361,7 @@ begin
             IndentAttrs := IndentAttrs + ' w:hanging="' + IntToStr(-Para.Indent.FirstLine) + '"';
           Body := Body + '<w:ind' + IndentAttrs + '/>';
         end;
-        if Para.Alignment <> TParagraphAlignment.Left then
-        begin
-          var AlignValue := 'left';
-          case Para.Alignment of
-            TParagraphAlignment.Center: AlignValue := 'center';
-            TParagraphAlignment.Right: AlignValue := 'right';
-            TParagraphAlignment.Justify: AlignValue := 'both';
-          end;
-          Body := Body + '<w:jc w:val="' + AlignValue + '"/>';
-        end;
+        Body := Body + GenerateAlignmentXml(Para.Alignment);
         Body := Body + '</w:pPr>';
       end;
 
@@ -382,25 +389,8 @@ begin
             Body := Body + '<w:hyperlink r:id="rId' + IntToStr(GetHyperlinkId(Run.Hyperlink, Hyperlinks) + HyperlinkIdOffset) + '">';
 
           Body := Body + '<w:r>';
-          const NeedRPr = Run.Bold or Run.Italic or Run.Underline or
-                         (Run.FontName <> '') or (Run.FontSize > 0) or (Run.FontColor <> '');
-          if NeedRPr then
-          begin
-            Body := Body + '<w:rPr>';
-            if Run.FontName <> '' then
-              Body := Body + '<w:rFonts w:ascii="' + TXml.Escape(Run.FontName) + '" w:hAnsi="' + TXml.Escape(Run.FontName) + '"/>';
-            if Run.Bold then
-              Body := Body + '<w:b/>';
-            if Run.Italic then
-              Body := Body + '<w:i/>';
-            if Run.Underline then
-              Body := Body + '<w:u w:val="single"/>';
-            if Run.FontSize > 0 then
-              Body := Body + '<w:sz w:val="' + IntToStr(Run.FontSize) + '"/>';
-            if Run.FontColor <> '' then
-              Body := Body + '<w:color w:val="' + TXml.Escape(Run.FontColor) + '"/>';
-            Body := Body + '</w:rPr>';
-          end;
+          Body := Body + GenerateRunPropertiesXml(Run.FontName, Run.Bold, Run.Italic, Run.Underline,
+                                                  Run.FontSize, Run.FontColor);
           Body := Body + '<w:t xml:space="preserve">' + TXml.Escape(RunText) + '</w:t></w:r>';
 
           if HasHyperlink then
@@ -515,10 +505,9 @@ end;
 // border, and no line between them.
 function TWordDocumentWriter.GenerateParagraphBorderXml(const Border: TTableBorder; Space: Integer): string;
 begin
-  const SpaceAttr = ' w:space="' + IntToStr(Space) + '"/>';
   Result := '<w:pBdr>';
   for var Side in ['w:top', 'w:left', 'w:bottom', 'w:right'] do
-    Result := Result + StringReplace(GenerateBorderXml(Side, Border), '/>', SpaceAttr, []);
+    Result := Result + GenerateBorderXml(Side, Border, Space);
   Result := Result + '</w:pBdr>';
 end;
 
@@ -632,36 +621,11 @@ begin
   // a viewer that applies its own paragraph spacing makes every row taller.
   Result := '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/>';
 
-  if Cell.GetAlignment <> TParagraphAlignment.Left then
-  begin
-    var AlignValue := 'left';
-    case Cell.GetAlignment of
-      TParagraphAlignment.Center: AlignValue := 'center';
-      TParagraphAlignment.Right: AlignValue := 'right';
-      TParagraphAlignment.Justify: AlignValue := 'both';
-    end;
-    Result := Result + '<w:jc w:val="' + AlignValue + '"/>';
-  end;
-  Result := Result + '</w:pPr>';
+  Result := Result + GenerateAlignmentXml(Cell.GetAlignment) + '</w:pPr>';
 
   Result := Result + '<w:r>';
-  const NeedRPr = Cell.GetBold or Cell.GetItalic or (Cell.GetFontName <> '') or
-                  (Cell.GetFontSize > 0) or (Cell.GetFontColor <> '');
-  if NeedRPr then
-  begin
-    Result := Result + '<w:rPr>';
-    if Cell.GetFontName <> '' then
-      Result := Result + '<w:rFonts w:ascii="' + TXml.Escape(Cell.GetFontName) + '" w:hAnsi="' + TXml.Escape(Cell.GetFontName) + '"/>';
-    if Cell.GetBold then
-      Result := Result + '<w:b/>';
-    if Cell.GetItalic then
-      Result := Result + '<w:i/>';
-    if Cell.GetFontSize > 0 then
-      Result := Result + '<w:sz w:val="' + IntToStr(Cell.GetFontSize) + '"/>';
-    if Cell.GetFontColor <> '' then
-      Result := Result + '<w:color w:val="' + TXml.Escape(Cell.GetFontColor) + '"/>';
-    Result := Result + '</w:rPr>';
-  end;
+  Result := Result + GenerateRunPropertiesXml(Cell.GetFontName, Cell.GetBold, Cell.GetItalic, False,
+                                              Cell.GetFontSize, Cell.GetFontColor);
   Result := Result + '<w:t xml:space="preserve">' + TXml.Escape(Cell.GetText) + '</w:t></w:r></w:p>';
 end;
 
@@ -672,10 +636,82 @@ begin
     Result := Result + '<w:p><w:r><w:t>' + TXml.Escape(Part.Text) + '</w:t></w:r></w:p>';
 
   if Part.ShowPageNumber then
-    Result := Result + PageNumberParagraphXml;
+    Result := Result + GeneratePageNumberXml(Part.PageNumberFormat);
 end;
 
-function TWordDocumentWriter.GenerateBorderXml(const ElementName: string; const Border: TTableBorder): string;
+function TWordDocumentWriter.GeneratePageNumberXml(const Format: string): string;
+begin
+  Result := PageNumberParagraphStartXml;
+
+  var Rest := Format;
+  while Rest <> '' do
+  begin
+    const PageAt = Pos(PageNumberToken, Rest);
+    const CountAt = Pos(PageCountToken, Rest);
+    const UseCount = (CountAt > 0) and ((PageAt = 0) or (CountAt < PageAt));
+
+    var TokenAt := PageAt;
+    var TokenLength := Length(PageNumberToken);
+    var Field := PageNumberFieldXml;
+    if UseCount then
+    begin
+      TokenAt := CountAt;
+      TokenLength := Length(PageCountToken);
+      Field := PageCountFieldXml;
+    end;
+
+    var Text := Rest;
+    if TokenAt > 0 then
+      Text := Copy(Rest, 1, TokenAt - 1);
+    if Text <> '' then
+      Result := Result + PageNumberTextStartXml + TXml.Escape(Text) + PageNumberTextEndXml;
+
+    if TokenAt = 0 then
+      Break;
+
+    Result := Result + Field;
+    Delete(Rest, 1, TokenAt - 1 + TokenLength);
+  end;
+
+  Result := Result + PageNumberParagraphEndXml;
+end;
+
+// The run properties of body text and of table cells. The elements are in the
+// order the schema gives them: rFonts, b, i, color, sz, u.
+function TWordDocumentWriter.GenerateRunPropertiesXml(const FontName: string;
+  const Bold, Italic, Underline: Boolean; const FontSize: Integer; const FontColor: string): string;
+begin
+  Result := '';
+  if FontName <> '' then
+    Result := Result + '<w:rFonts w:ascii="' + TXml.Escape(FontName) + '" w:hAnsi="' + TXml.Escape(FontName) + '"/>';
+  if Bold then
+    Result := Result + '<w:b/>';
+  if Italic then
+    Result := Result + '<w:i/>';
+  if FontColor <> '' then
+    Result := Result + '<w:color w:val="' + TXml.Escape(FontColor) + '"/>';
+  if FontSize > 0 then
+    Result := Result + '<w:sz w:val="' + IntToStr(FontSize) + '"/>';
+  if Underline then
+    Result := Result + '<w:u w:val="single"/>';
+
+  if Result <> '' then
+    Result := '<w:rPr>' + Result + '</w:rPr>';
+end;
+
+function TWordDocumentWriter.GenerateAlignmentXml(const Alignment: TParagraphAlignment): string;
+begin
+  case Alignment of
+    TParagraphAlignment.Center: Result := '<w:jc w:val="center"/>';
+    TParagraphAlignment.Right: Result := '<w:jc w:val="right"/>';
+    TParagraphAlignment.Justify: Result := '<w:jc w:val="both"/>';
+  else
+    Result := '';
+  end;
+end;
+
+function TWordDocumentWriter.GenerateBorderXml(const ElementName: string; const Border: TTableBorder;
+  const Space: Integer): string;
 begin
   if Border.Style = TBorderStyle.None then
     Exit('<' + ElementName + ' w:val="nil"/>');
@@ -691,6 +727,8 @@ begin
   Result := '<' + ElementName + ' w:val="' + StyleValue + '" w:sz="' + IntToStr(Border.Width) + '"';
   if Border.Color <> '' then
     Result := Result + ' w:color="' + Border.Color + '"';
+  if Space >= 0 then
+    Result := Result + ' w:space="' + IntToStr(Space) + '"';
   Result := Result + '/>';
 end;
 

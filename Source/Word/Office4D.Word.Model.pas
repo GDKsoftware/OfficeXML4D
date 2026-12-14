@@ -8,17 +8,6 @@ uses
   Office4D.Word,
   Office4D.Metadata;
 
-const
-  /// The paragraph the writer emits for IWordHeaderFooter.ShowPageNumber. The
-  /// reader looks for exactly this text to restore the flag on a document it
-  /// wrote; a page number made some other way is read as plain text.
-  PageNumberParagraphXml =
-    '<w:p><w:pPr><w:jc w:val="right"/></w:pPr>' +
-    '<w:r><w:t xml:space="preserve">Page </w:t></w:r>' +
-    '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>' +
-    '<w:r><w:t xml:space="preserve"> of </w:t></w:r>' +
-    '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple>' +
-    '</w:p>';
 
 type
   TWordRun = class(TInterfacedObject, IWordRun)
@@ -137,6 +126,8 @@ type
     FHeaderRows: Integer;
     FKeepRowsIntact: Boolean;
     FAnchorIndex: Integer;
+
+    procedure SetAnchorIndex(const Value: Integer);
   public
     constructor Create(const Rows, Cols: Integer);
     destructor Destroy; override;
@@ -148,8 +139,9 @@ type
 
     /// Not part of IWordTable: the number of paragraphs that precede the table in
     /// the document body. The document sets it when the table is added, and the
-    /// writer places the table before the paragraph with that index.
-    property AnchorIndex: Integer read FAnchorIndex write FAnchorIndex;
+    /// writer places the table before the paragraph with that index. A negative
+    /// value is taken as 0.
+    property AnchorIndex: Integer read FAnchorIndex write SetAnchorIndex;
 
     function GetRowCount: Integer;
     function GetColCount: Integer;
@@ -166,11 +158,14 @@ type
   private
     FText: string;
     FShowPageNumber: Boolean;
+    FPageNumberFormat: string;
   public
     function GetText: string;
     procedure SetText(const Value: string);
     function GetShowPageNumber: Boolean;
     procedure SetShowPageNumber(const Value: Boolean);
+    function GetPageNumberFormat: string;
+    procedure SetPageNumberFormat(const Value: string);
   end;
 
   /// <summary>
@@ -658,6 +653,27 @@ begin
   FShowPageNumber := Value;
 end;
 
+function TWordHeaderFooter.GetPageNumberFormat: string;
+begin
+  if FPageNumberFormat = '' then
+    Exit(DefaultPageNumberFormat);
+
+  Result := FPageNumberFormat;
+end;
+
+procedure TWordHeaderFooter.SetPageNumberFormat(const Value: string);
+begin
+  FPageNumberFormat := Value;
+end;
+
+procedure TWordTable.SetAnchorIndex(const Value: Integer);
+begin
+  if Value < 0 then
+    FAnchorIndex := 0
+  else
+    FAnchorIndex := Value;
+end;
+
 { TWordDocumentContent }
 
 constructor TWordDocumentContent.Create;
@@ -684,8 +700,10 @@ begin
   FMetadata.Clear;
   FHeader.Text := '';
   FHeader.ShowPageNumber := False;
+  FHeader.PageNumberFormat := '';
   FFooter.Text := '';
   FFooter.ShowPageNumber := False;
+  FFooter.PageNumberFormat := '';
 end;
 
 end.

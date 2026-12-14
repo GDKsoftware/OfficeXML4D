@@ -17,6 +17,14 @@ type
   TBorderStyle = (None, Single, Double, Dashed, Dotted, Thick);
   {$SCOPEDENUMS OFF}
 
+const
+  /// The wording of the page number line when none is set.
+  DefaultPageNumberFormat = 'Page {page} of {pages}';
+  PageNumberToken = '{page}';
+  PageCountToken = '{pages}';
+
+type
+
   TLineSpacing = record
     Line: Integer;
     Rule: TLineSpacingRule;
@@ -228,11 +236,18 @@ type
     procedure SetText(const Value: string);
     function GetShowPageNumber: Boolean;
     procedure SetShowPageNumber(const Value: Boolean);
+    function GetPageNumberFormat: string;
+    procedure SetPageNumberFormat(const Value: string);
 
     property Text: string read GetText write SetText;
     /// True adds a right-aligned "Page X of Y" line below the text. The header
     /// or footer is written even when Text is empty.
     property ShowPageNumber: Boolean read GetShowPageNumber write SetShowPageNumber;
+    /// The wording of that line, so that it can be translated. {page} stands for
+    /// the page number and {pages} for the page count. An empty string restores
+    /// DefaultPageNumberFormat. A format with neither is written as it is, and
+    /// is read back as text.
+    property PageNumberFormat: string read GetPageNumberFormat write SetPageNumberFormat;
   end;
 
   IWordDocument = interface

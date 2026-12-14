@@ -101,13 +101,32 @@ type
 
     [Test]
     procedure Spacing_Set_WritesZeroBeforeAndAfterToo;
+
+    [Test]
+    procedure CellRunProperties_AreInSchemaOrder;
+
+    [Test]
+    procedure RunProperties_AreInSchemaOrder;
+
+    [Test]
+    procedure Table_NegativeAnchorIndex_IsStillWritten;
+
+    [Test]
+    procedure PageNumberFormat_Translated_IsWritten;
+
+    [Test]
+    procedure PageNumberFormat_Translated_RoundTrips;
+
+    [Test]
+    procedure PageNumberFormat_Empty_RestoresTheDefault;
   end;
 
 implementation
 
 uses
   System.Classes,
-  Office4D.Package;
+  Office4D.Package,
+  Office4D.Word.Model;
 
 { TWordTablesTests }
 
@@ -461,6 +480,80 @@ begin
 
   Assert.IsTrue(Pos('<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>', DocXml) > 0,
     'Zero space before and after should be written, so a viewer adds none');
+end;
+
+procedure TWordTablesTests.CellRunProperties_AreInSchemaOrder;
+begin
+  var Cell := FDoc.AddTable(1, 1).Cells[0, 0];
+  Cell.Text := 'x';
+  Cell.Bold := True;
+  Cell.FontSize := 18;
+  Cell.FontColor := 'FF0000';
+
+  var DocXml := SavedPart('word/document.xml');
+
+  Assert.IsTrue(Pos('<w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="18"/></w:rPr>', DocXml) > 0,
+    'b, color, sz is the schema order');
+end;
+
+procedure TWordTablesTests.RunProperties_AreInSchemaOrder;
+begin
+  var Run := FDoc.AddParagraph.AddRun('link');
+  Run.Underline := True;
+  Run.FontSize := 20;
+  Run.FontColor := '0000FF';
+
+  var DocXml := SavedPart('word/document.xml');
+
+  Assert.IsTrue(Pos('<w:rPr><w:color w:val="0000FF"/><w:sz w:val="20"/><w:u w:val="single"/></w:rPr>', DocXml) > 0,
+    'color, sz, u is the schema order');
+end;
+
+procedure TWordTablesTests.Table_NegativeAnchorIndex_IsStillWritten;
+begin
+  FDoc.AddParagraph.AddRun('Body');
+  var Table := FDoc.AddTable(1, 1);
+  (Table as TWordTable).AnchorIndex := -1;
+
+  Assert.AreEqual(0, (Table as TWordTable).AnchorIndex, 'Never negative');
+  Assert.AreEqual(1, CountOf('<w:tbl>', SavedPart('word/document.xml')));
+end;
+
+procedure TWordTablesTests.PageNumberFormat_Translated_IsWritten;
+begin
+  FDoc.Footer.ShowPageNumber := True;
+  FDoc.Footer.PageNumberFormat := 'Seite {page} von {pages}';
+
+  var FooterXml := SavedPart('word/footer1.xml');
+
+  Assert.IsTrue(Pos('>Seite </w:t>', FooterXml) > 0, 'The text before the number');
+  Assert.IsTrue(Pos('> von </w:t>', FooterXml) > 0, 'The text between the fields');
+  Assert.IsTrue(Pos('w:instr=" PAGE "', FooterXml) < Pos('w:instr=" NUMPAGES "', FooterXml),
+    'Number before count, as the format has them');
+end;
+
+procedure TWordTablesTests.PageNumberFormat_Translated_RoundTrips;
+begin
+  FDoc.AddParagraph.AddRun('Body');
+  FDoc.Footer.Text := 'Quarterly report';
+  FDoc.Footer.ShowPageNumber := True;
+  FDoc.Footer.PageNumberFormat := '{pages} & {page}.';
+  FDoc.SaveToFile(FTempFile);
+
+  var Doc2 := TWordDocumentFactory.CreateDocument;
+  Doc2.LoadFromFile(FTempFile);
+
+  Assert.AreEqual('Quarterly report', Doc2.Footer.Text);
+  Assert.IsTrue(Doc2.Footer.ShowPageNumber);
+  Assert.AreEqual('{pages} & {page}.', Doc2.Footer.PageNumberFormat);
+end;
+
+procedure TWordTablesTests.PageNumberFormat_Empty_RestoresTheDefault;
+begin
+  FDoc.Footer.PageNumberFormat := 'p. {page}';
+  FDoc.Footer.PageNumberFormat := '';
+
+  Assert.AreEqual(DefaultPageNumberFormat, FDoc.Footer.PageNumberFormat);
 end;
 
 initialization
