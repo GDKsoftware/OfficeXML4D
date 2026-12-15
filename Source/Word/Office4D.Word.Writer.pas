@@ -8,17 +8,6 @@ uses
   Office4D.Word,
   Office4D.Word.Model;
 
-const
-  /// The pieces of the page number paragraph. The reader recognizes a paragraph
-  /// made of exactly these to restore ShowPageNumber on a document written here;
-  /// a page number made some other way is read as plain text.
-  PageNumberParagraphStartXml = '<w:p><w:pPr><w:jc w:val="right"/></w:pPr>';
-  PageNumberTextStartXml = '<w:r><w:t xml:space="preserve">';
-  PageNumberTextEndXml = '</w:t></w:r>';
-  PageNumberFieldXml = '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
-  PageCountFieldXml = '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
-  PageNumberParagraphEndXml = '</w:p>';
-
 type
   /// <summary>
   /// Turns a TWordDocumentContent into the parts of a .docx and adds them to a
@@ -38,12 +27,12 @@ type
     function GenerateFooterXml: string;
     function GenerateNumberingXml: string;
     function GenerateSettingsXml: string;
-    function GenerateBorderXml(const ElementName: string; const Border: TTableBorder;
-      const Space: Integer = -1): string;
+    function GenerateBorderXml(const ElementName: string; const Border: TTableBorder): string; overload;
+    function GenerateBorderXml(const ElementName: string; const Border: TTableBorder; const Space: Integer): string; overload;
+    function GenerateBorderAttributesXml(const Border: TTableBorder): string;
     function GenerateRunPropertiesXml(const FontName: string; const Bold, Italic, Underline: Boolean;
       const FontSize: Integer; const FontColor: string): string;
     function GenerateAlignmentXml(const Alignment: TParagraphAlignment): string;
-    function GeneratePageNumberXml(const Format: string): string;
     function GenerateParagraphBorderXml(const Border: TTableBorder; Space: Integer): string;
     function GenerateTableXml(const Table: IWordTable): string;
     function GenerateCellParagraphXml(const Cell: TWordTableCell): string;
@@ -67,7 +56,9 @@ implementation
 
 uses
   System.SysUtils,
+  Office4D.Errors,
   Office4D.Types,
+  Office4D.Word.PageNumber,
   Office4D.Xml;
 
 const
@@ -81,6 +72,13 @@ const
 
   WordCompatibilityUri = 'http://schemas.microsoft.com/office/word';
   CompatibilityModeWord2013AndLater = 15;
+
+  BorderXmlFormat               = '<%s%s/>';
+  SpacedBorderXmlFormat         = '<%s%s w:space="%d"/>';
+  BorderStyleAttributeFormat    = ' w:val="%s"';
+  BorderWidthAttributeFormat    = ' w:sz="%d"';
+  BorderColorAttributeFormat    = ' w:color="%s"';
+  UnsupportedBorderStyleMessage = 'Unsupported border style: %d';
 
 { TWordDocumentWriter }
 
@@ -636,44 +634,10 @@ begin
     Result := Result + '<w:p><w:r><w:t>' + TXml.Escape(Part.Text) + '</w:t></w:r></w:p>';
 
   if Part.ShowPageNumber then
-    Result := Result + GeneratePageNumberXml(Part.PageNumberFormat);
-end;
-
-function TWordDocumentWriter.GeneratePageNumberXml(const Format: string): string;
-begin
-  Result := PageNumberParagraphStartXml;
-
-  var Rest := Format;
-  while Rest <> '' do
   begin
-    const PageAt = Pos(PageNumberToken, Rest);
-    const CountAt = Pos(PageCountToken, Rest);
-    const UseCount = (CountAt > 0) and ((PageAt = 0) or (CountAt < PageAt));
-
-    var TokenAt := PageAt;
-    var TokenLength := Length(PageNumberToken);
-    var Field := PageNumberFieldXml;
-    if UseCount then
-    begin
-      TokenAt := CountAt;
-      TokenLength := Length(PageCountToken);
-      Field := PageCountFieldXml;
-    end;
-
-    var Text := Rest;
-    if TokenAt > 0 then
-      Text := Copy(Rest, 1, TokenAt - 1);
-    if Text <> '' then
-      Result := Result + PageNumberTextStartXml + TXml.Escape(Text) + PageNumberTextEndXml;
-
-    if TokenAt = 0 then
-      Break;
-
-    Result := Result + Field;
-    Delete(Rest, 1, TokenAt - 1 + TokenLength);
+    const PageNumberXml = TWordPageNumberParagraph.BuildXml(Part.PageNumberFormat);
+    Result := Result + PageNumberXml;
   end;
-
-  Result := Result + PageNumberParagraphEndXml;
 end;
 
 // The run properties of body text and of table cells. The elements are in the
@@ -710,26 +674,51 @@ begin
   end;
 end;
 
-function TWordDocumentWriter.GenerateBorderXml(const ElementName: string; const Border: TTableBorder;
-  const Space: Integer): string;
+function TWordDocumentWriter.GenerateBorderXml(const ElementName: string; const Border: TTableBorder): string;
 begin
-  if Border.Style = TBorderStyle.None then
-    Exit('<' + ElementName + ' w:val="nil"/>');
+  const Attributes = GenerateBorderAttributesXml(Border);
+  Result := Format(BorderXmlFormat, [ElementName, Attributes]);
+end;
 
-  var StyleValue := 'single';
-  case Border.Style of
-    TBorderStyle.Single: StyleValue := 'single';
-    TBorderStyle.Double: StyleValue := 'double';
-    TBorderStyle.Dashed: StyleValue := 'dashed';
-    TBorderStyle.Dotted: StyleValue := 'dotted';
-    TBorderStyle.Thick: StyleValue := 'thick';
+// A side without a line has no distance to keep from the text.
+function TWordDocumentWriter.GenerateBorderXml(const ElementName: string; const Border: TTableBorder; const Space: Integer): string;
+begin
+  const HasLine = (Border.Style <> TBorderStyle.None);
+  if not HasLine then
+  begin
+    Result := GenerateBorderXml(ElementName, Border);
+    Exit;
   end;
-  Result := '<' + ElementName + ' w:val="' + StyleValue + '" w:sz="' + IntToStr(Border.Width) + '"';
-  if Border.Color <> '' then
-    Result := Result + ' w:color="' + Border.Color + '"';
-  if Space >= 0 then
-    Result := Result + ' w:space="' + IntToStr(Space) + '"';
-  Result := Result + '/>';
+
+  const Attributes = GenerateBorderAttributesXml(Border);
+  Result := Format(SpacedBorderXmlFormat, [ElementName, Attributes, Space]);
+end;
+
+function TWordDocumentWriter.GenerateBorderAttributesXml(const Border: TTableBorder): string;
+begin
+  var StyleValue: string;
+  case Border.Style of
+    TBorderStyle.None   : StyleValue := 'nil';
+    TBorderStyle.Single : StyleValue := 'single';
+    TBorderStyle.Double : StyleValue := 'double';
+    TBorderStyle.Dashed : StyleValue := 'dashed';
+    TBorderStyle.Dotted : StyleValue := 'dotted';
+    TBorderStyle.Thick  : StyleValue := 'thick';
+  else
+    raise EWordDocumentException.CreateFmt(UnsupportedBorderStyleMessage, [Ord(Border.Style)]);
+  end;
+
+  Result := Format(BorderStyleAttributeFormat, [StyleValue]);
+
+  const HasLine = (Border.Style <> TBorderStyle.None);
+  if not HasLine then
+    Exit;
+
+  Result := Result + Format(BorderWidthAttributeFormat, [Border.Width]);
+
+  const HasColor = (Border.Color <> '');
+  if HasColor then
+    Result := Result + Format(BorderColorAttributeFormat, [Border.Color]);
 end;
 
 function TWordDocumentWriter.CollectImages: TList<TWordRun>;

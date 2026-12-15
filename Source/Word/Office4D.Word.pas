@@ -24,7 +24,6 @@ const
   PageCountToken = '{pages}';
 
 type
-
   TLineSpacing = record
     Line: Integer;
     Rule: TLineSpacingRule;

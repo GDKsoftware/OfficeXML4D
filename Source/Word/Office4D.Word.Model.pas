@@ -8,7 +8,6 @@ uses
   Office4D.Word,
   Office4D.Metadata;
 
-
 type
   TWordRun = class(TInterfacedObject, IWordRun)
   private
@@ -631,6 +630,14 @@ begin
   FKeepRowsIntact := Value;
 end;
 
+procedure TWordTable.SetAnchorIndex(const Value: Integer);
+begin
+  if Value < 0 then
+    FAnchorIndex := 0
+  else
+    FAnchorIndex := Value;
+end;
+
 { TWordHeaderFooter }
 
 function TWordHeaderFooter.GetText: string;
@@ -664,14 +671,6 @@ end;
 procedure TWordHeaderFooter.SetPageNumberFormat(const Value: string);
 begin
   FPageNumberFormat := Value;
-end;
-
-procedure TWordTable.SetAnchorIndex(const Value: Integer);
-begin
-  if Value < 0 then
-    FAnchorIndex := 0
-  else
-    FAnchorIndex := Value;
 end;
 
 { TWordDocumentContent }
