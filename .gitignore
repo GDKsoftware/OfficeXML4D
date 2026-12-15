@@ -4,6 +4,7 @@
 *.dll
 *.bpl
 *.bpi
+*.a
 *.dcp
 *.so
 *.dylib
