@@ -8,6 +8,7 @@ uses
   Office4D.Word,
   Office4D.Metadata;
 
+
 type
   TWordRun = class(TInterfacedObject, IWordRun)
   private
@@ -50,10 +51,22 @@ type
     FAlignment: TParagraphAlignment;
     FLineSpacing: TLineSpacing;
     FIndent: TParagraphIndent;
+    FKeepWithNext: Boolean;
+    FShading: string;
+    FBorder: TTableBorder;
+    FBorderSpace: Integer;
   public
     constructor Create;
     destructor Destroy; override;
 
+    function GetKeepWithNext: Boolean;
+    procedure SetKeepWithNext(const Value: Boolean);
+    function GetShading: string;
+    procedure SetShading(const Value: string);
+    function GetBorder: TTableBorder;
+    procedure SetBorder(const Value: TTableBorder);
+    function GetBorderSpace: Integer;
+    procedure SetBorderSpace(const Value: Integer);
     function GetText: string;
     function GetRunCount: Integer;
     function GetRun(Index: Integer): IWordRun;
@@ -76,6 +89,12 @@ type
     FText: string;
     FShading: string;
     FWidth: Integer;
+    FBold: Boolean;
+    FItalic: Boolean;
+    FAlignment: TParagraphAlignment;
+    FFontName: string;
+    FFontSize: Integer;
+    FFontColor: string;
   public
     function GetText: string;
     procedure SetText(const Value: string);
@@ -83,6 +102,18 @@ type
     procedure SetShading(const Value: string);
     function GetWidth: Integer;
     procedure SetWidth(const Value: Integer);
+    function GetBold: Boolean;
+    procedure SetBold(const Value: Boolean);
+    function GetItalic: Boolean;
+    procedure SetItalic(const Value: Boolean);
+    function GetAlignment: TParagraphAlignment;
+    procedure SetAlignment(const Value: TParagraphAlignment);
+    function GetFontName: string;
+    procedure SetFontName(const Value: string);
+    function GetFontSize: Integer;
+    procedure SetFontSize(const Value: Integer);
+    function GetFontColor: string;
+    procedure SetFontColor(const Value: string);
   end;
 
   TWordTable = class(TInterfacedObject, IWordTable)
@@ -92,9 +123,25 @@ type
     FCells: TList<TList<IWordTableCell>>;
     FBorders: TTableBorders;
     FColumnWidths: TArray<Integer>;
+    FHeaderRows: Integer;
+    FKeepRowsIntact: Boolean;
+    FAnchorIndex: Integer;
+
+    procedure SetAnchorIndex(const Value: Integer);
   public
     constructor Create(const Rows, Cols: Integer);
     destructor Destroy; override;
+
+    function GetHeaderRows: Integer;
+    procedure SetHeaderRows(const Value: Integer);
+    function GetKeepRowsIntact: Boolean;
+    procedure SetKeepRowsIntact(const Value: Boolean);
+
+    /// Not part of IWordTable: the number of paragraphs that precede the table in
+    /// the document body. The document sets it when the table is added, and the
+    /// writer places the table before the paragraph with that index. A negative
+    /// value is taken as 0.
+    property AnchorIndex: Integer read FAnchorIndex write SetAnchorIndex;
 
     function GetRowCount: Integer;
     function GetColCount: Integer;
@@ -110,9 +157,15 @@ type
   TWordHeaderFooter = class(TInterfacedObject, IWordHeaderFooter)
   private
     FText: string;
+    FShowPageNumber: Boolean;
+    FPageNumberFormat: string;
   public
     function GetText: string;
     procedure SetText(const Value: string);
+    function GetShowPageNumber: Boolean;
+    procedure SetShowPageNumber(const Value: Boolean);
+    function GetPageNumberFormat: string;
+    procedure SetPageNumberFormat(const Value: string);
   end;
 
   /// <summary>
@@ -262,6 +315,52 @@ begin
   inherited;
 end;
 
+function TWordParagraph.GetKeepWithNext: Boolean;
+begin
+  Result := FKeepWithNext;
+end;
+
+procedure TWordParagraph.SetKeepWithNext(const Value: Boolean);
+begin
+  FKeepWithNext := Value;
+end;
+
+function TWordParagraph.GetShading: string;
+begin
+  Result := FShading;
+end;
+
+procedure TWordParagraph.SetShading(const Value: string);
+begin
+  FShading := Value;
+end;
+
+function TWordParagraph.GetBorder: TTableBorder;
+begin
+  Result := FBorder;
+end;
+
+procedure TWordParagraph.SetBorder(const Value: TTableBorder);
+begin
+  FBorder := Value;
+end;
+
+function TWordParagraph.GetBorderSpace: Integer;
+begin
+  Result := FBorderSpace;
+end;
+
+procedure TWordParagraph.SetBorderSpace(const Value: Integer);
+begin
+  // Word allows 0 to 31 points.
+  if Value < 0 then
+    FBorderSpace := 0
+  else if Value > 31 then
+    FBorderSpace := 31
+  else
+    FBorderSpace := Value;
+end;
+
 function TWordParagraph.GetText: string;
 begin
   Result := '';
@@ -380,6 +479,66 @@ begin
   FWidth := Value;
 end;
 
+function TWordTableCell.GetBold: Boolean;
+begin
+  Result := FBold;
+end;
+
+procedure TWordTableCell.SetBold(const Value: Boolean);
+begin
+  FBold := Value;
+end;
+
+function TWordTableCell.GetItalic: Boolean;
+begin
+  Result := FItalic;
+end;
+
+procedure TWordTableCell.SetItalic(const Value: Boolean);
+begin
+  FItalic := Value;
+end;
+
+function TWordTableCell.GetAlignment: TParagraphAlignment;
+begin
+  Result := FAlignment;
+end;
+
+procedure TWordTableCell.SetAlignment(const Value: TParagraphAlignment);
+begin
+  FAlignment := Value;
+end;
+
+function TWordTableCell.GetFontName: string;
+begin
+  Result := FFontName;
+end;
+
+procedure TWordTableCell.SetFontName(const Value: string);
+begin
+  FFontName := Value;
+end;
+
+function TWordTableCell.GetFontSize: Integer;
+begin
+  Result := FFontSize;
+end;
+
+procedure TWordTableCell.SetFontSize(const Value: Integer);
+begin
+  FFontSize := Value;
+end;
+
+function TWordTableCell.GetFontColor: string;
+begin
+  Result := FFontColor;
+end;
+
+procedure TWordTableCell.SetFontColor(const Value: string);
+begin
+  FFontColor := Value;
+end;
+
 { TWordTable }
 
 constructor TWordTable.Create(const Rows, Cols: Integer);
@@ -447,6 +606,31 @@ begin
   Result := FColumnWidths;
 end;
 
+function TWordTable.GetHeaderRows: Integer;
+begin
+  Result := FHeaderRows;
+end;
+
+procedure TWordTable.SetHeaderRows(const Value: Integer);
+begin
+  if Value < 0 then
+    FHeaderRows := 0
+  else if Value > FRowCount then
+    FHeaderRows := FRowCount
+  else
+    FHeaderRows := Value;
+end;
+
+function TWordTable.GetKeepRowsIntact: Boolean;
+begin
+  Result := FKeepRowsIntact;
+end;
+
+procedure TWordTable.SetKeepRowsIntact(const Value: Boolean);
+begin
+  FKeepRowsIntact := Value;
+end;
+
 { TWordHeaderFooter }
 
 function TWordHeaderFooter.GetText: string;
@@ -457,6 +641,37 @@ end;
 procedure TWordHeaderFooter.SetText(const Value: string);
 begin
   FText := Value;
+end;
+
+function TWordHeaderFooter.GetShowPageNumber: Boolean;
+begin
+  Result := FShowPageNumber;
+end;
+
+procedure TWordHeaderFooter.SetShowPageNumber(const Value: Boolean);
+begin
+  FShowPageNumber := Value;
+end;
+
+function TWordHeaderFooter.GetPageNumberFormat: string;
+begin
+  if FPageNumberFormat = '' then
+    Exit(DefaultPageNumberFormat);
+
+  Result := FPageNumberFormat;
+end;
+
+procedure TWordHeaderFooter.SetPageNumberFormat(const Value: string);
+begin
+  FPageNumberFormat := Value;
+end;
+
+procedure TWordTable.SetAnchorIndex(const Value: Integer);
+begin
+  if Value < 0 then
+    FAnchorIndex := 0
+  else
+    FAnchorIndex := Value;
 end;
 
 { TWordDocumentContent }
@@ -484,7 +699,11 @@ begin
   FTables.Clear;
   FMetadata.Clear;
   FHeader.Text := '';
+  FHeader.ShowPageNumber := False;
+  FHeader.PageNumberFormat := '';
   FFooter.Text := '';
+  FFooter.ShowPageNumber := False;
+  FFooter.PageNumberFormat := '';
 end;
 
 end.

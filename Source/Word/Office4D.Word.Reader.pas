@@ -37,6 +37,7 @@ type
     procedure ParseDocumentRels(const XmlContent: string; const Hyperlinks: TDictionary<string, string>);
     procedure AddFirstPartPath(const Hyperlinks: TDictionary<string, string>; const Key, Target: string);
     procedure ParseHeaderFooterXml(const XmlContent: string; const Target: IWordHeaderFooter);
+    function TakePageNumberParagraph(var Content: string; out Format: string): Boolean;
   public
     constructor Create(const Package: TOXMLPackage; const Content: TWordDocumentContent);
 
@@ -50,7 +51,8 @@ uses
   System.RegularExpressions,
   Office4D.Metadata,
   Office4D.Relationships,
-  Office4D.Types;
+  Office4D.Types,
+  Office4D.Word.Writer;
 
 const
   PartDocument = 'word/document.xml';
@@ -274,6 +276,38 @@ begin
   end;
 end;
 
+// Finds the writer's page number paragraph, gives back its wording with the
+// tokens in place of the fields, and takes the paragraph out of the content.
+function TWordDocumentReader.TakePageNumberParagraph(var Content: string; out Format: string): Boolean;
+begin
+  Format := '';
+
+  const TextPattern = TRegEx.Escape(PageNumberTextStartXml) + '([^<]*)' + TRegEx.Escape(PageNumberTextEndXml);
+  const PiecePattern = TextPattern + '|' + TRegEx.Escape(PageNumberFieldXml) + '|' +
+                       TRegEx.Escape(PageCountFieldXml);
+  const Paragraph = TRegEx.Match(Content, TRegEx.Escape(PageNumberParagraphStartXml) +
+                                 '(?:' + PiecePattern + ')+' + TRegEx.Escape(PageNumberParagraphEndXml));
+  if not Paragraph.Success then
+    Exit(False);
+
+  // Without a field it is an ordinary right-aligned line.
+  if (Pos(PageNumberFieldXml, Paragraph.Value) = 0) and (Pos(PageCountFieldXml, Paragraph.Value) = 0) then
+    Exit(False);
+
+  for var Piece in TRegEx.Matches(Paragraph.Value, PiecePattern) do
+  begin
+    if Piece.Value = PageNumberFieldXml then
+      Format := Format + PageNumberToken
+    else if Piece.Value = PageCountFieldXml then
+      Format := Format + PageCountToken
+    else
+      Format := Format + TXml.Unescape(Piece.Groups[1].Value);
+  end;
+
+  Delete(Content, Paragraph.Index, Paragraph.Length);
+  Result := True;
+end;
+
 // Only the first header and footer are read. Their targets are relative to the
 // document part or absolute from the package root, depending on the writer.
 procedure TWordDocumentReader.AddFirstPartPath(const Hyperlinks: TDictionary<string, string>;
@@ -285,12 +319,19 @@ end;
 
 procedure TWordDocumentReader.ParseHeaderFooterXml(const XmlContent: string; const Target: IWordHeaderFooter);
 begin
+  var Content := XmlContent;
+  var PageNumberFormat := '';
+  const HasPageNumber = TakePageNumberParagraph(Content, PageNumberFormat);
+
   var Builder := TStringBuilder.Create;
   try
-    for var Match in TRegEx.Matches(XmlContent, TextElementPattern, [roIgnoreCase]) do
+    for var Match in TRegEx.Matches(Content, TextElementPattern, [roIgnoreCase]) do
       Builder.Append(TXml.Unescape(Match.Groups[1].Value));
 
     Target.Text := Builder.ToString;
+    Target.ShowPageNumber := HasPageNumber;
+    if HasPageNumber then
+      Target.PageNumberFormat := PageNumberFormat;
   finally
     Builder.Free;
   end;
