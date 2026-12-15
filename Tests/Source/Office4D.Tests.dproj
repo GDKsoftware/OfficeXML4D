@@ -151,6 +151,7 @@
         <DCCReference Include="..\..\Source\Common\Office4D.Metadata.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Model.pas"/>
+        <DCCReference Include="..\..\Source\Word\Office4D.Word.PageNumber.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Reader.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Writer.pas"/>
         <DCCReference Include="..\..\Source\Word\Office4D.Word.Document.pas"/>
@@ -174,6 +175,7 @@
         <DCCReference Include="Office4D.Tests.Word.AlternateContent.pas"/>
         <DCCReference Include="Office4D.Tests.Word.RunContent.pas"/>
         <DCCReference Include="Office4D.Tests.Word.Tables.pas"/>
+        <DCCReference Include="Office4D.Tests.Word.PageNumber.pas"/>
         <DCCReference Include="Office4D.Tests.Xml.pas"/>
         <DCCReference Include="Office4D.Tests.PowerPoint.AlternateContent.pas"/>
         <DCCReference Include="Office4D.Tests.Excel.pas"/>
