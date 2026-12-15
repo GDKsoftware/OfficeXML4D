@@ -35,6 +35,7 @@ type
     function GenerateAlignmentXml(const Alignment: TParagraphAlignment): string;
     function GenerateParagraphBorderXml(const Border: TTableBorder; Space: Integer): string;
     function GenerateTableXml(const Table: IWordTable): string;
+    function GenerateTableGridXml(const Table: TWordTable): string;
     function GenerateCellParagraphXml(const Cell: TWordTableCell): string;
     function GenerateTablesAt(const ParagraphIndex: Integer; const IsEndOfBody: Boolean): string;
     function GenerateHeaderFooterParagraphsXml(const Part: IWordHeaderFooter): string;
@@ -79,6 +80,11 @@ const
   BorderWidthAttributeFormat    = ' w:sz="%d"';
   BorderColorAttributeFormat    = ' w:color="%s"';
   UnsupportedBorderStyleMessage = 'Unsupported border style: %d';
+
+  TableGridStartXml            = '<w:tblGrid>';
+  TableGridEndXml              = '</w:tblGrid>';
+  GridColumnXml                = '<w:gridCol/>';
+  GridColumnWithWidthXmlFormat = '<w:gridCol w:w="%d"/>';
 
 { TWordDocumentWriter }
 
@@ -564,14 +570,8 @@ begin
   end;
   Result := Result + '</w:tblPr>';
 
-  var ColumnWidths := WordTable.GetColumnWidths;
-  if Length(ColumnWidths) > 0 then
-  begin
-    Result := Result + '<w:tblGrid>';
-    for var ColW in ColumnWidths do
-      Result := Result + '<w:gridCol w:w="' + IntToStr(ColW) + '"/>';
-    Result := Result + '</w:tblGrid>';
-  end;
+  const TableGridXml = GenerateTableGridXml(WordTable);
+  Result := Result + TableGridXml;
 
   for var R := 0 to Table.RowCount - 1 do
   begin
@@ -611,6 +611,24 @@ begin
   end;
 
   Result := Result + '</w:tbl>';
+end;
+
+// The schema requires the grid, with a column for every column of the table,
+// also when no width is set.
+function TWordDocumentWriter.GenerateTableGridXml(const Table: TWordTable): string;
+begin
+  const ColumnWidths = Table.GetColumnWidths;
+
+  Result := TableGridStartXml;
+  for var Column := 0 to Table.GetColCount - 1 do
+  begin
+    const HasWidth = (Column < Length(ColumnWidths));
+    if HasWidth then
+      Result := Result + Format(GridColumnWithWidthXmlFormat, [ColumnWidths[Column]])
+    else
+      Result := Result + GridColumnXml;
+  end;
+  Result := Result + TableGridEndXml;
 end;
 
 function TWordDocumentWriter.GenerateCellParagraphXml(const Cell: TWordTableCell): string;

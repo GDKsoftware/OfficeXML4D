@@ -119,6 +119,12 @@ type
 
     [Test]
     procedure PageNumberFormat_Empty_RestoresTheDefault;
+
+    [Test]
+    procedure Table_WithoutColumnWidths_WritesGridColumnPerColumn;
+
+    [Test]
+    procedure Table_FewerColumnWidthsThanColumns_WritesWidthWhereKnown;
   end;
 
 implementation
@@ -554,6 +560,27 @@ begin
   FDoc.Footer.PageNumberFormat := '';
 
   Assert.AreEqual(DefaultPageNumberFormat, FDoc.Footer.PageNumberFormat);
+end;
+
+procedure TWordTablesTests.Table_WithoutColumnWidths_WritesGridColumnPerColumn;
+begin
+  FDoc.AddTable(2, 3);
+
+  const DocXml = SavedPart('word/document.xml');
+
+  Assert.IsTrue(Pos('</w:tblPr><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>', DocXml) > 0,
+    'The grid follows the table properties, with a column for each of the three columns');
+end;
+
+procedure TWordTablesTests.Table_FewerColumnWidthsThanColumns_WritesWidthWhereKnown;
+begin
+  const Table = FDoc.AddTable(1, 2);
+  Table.SetColumnWidths([2000]);
+
+  const DocXml = SavedPart('word/document.xml');
+
+  Assert.IsTrue(Pos('<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol/></w:tblGrid>', DocXml) > 0,
+    'The first column has its width, the second none');
 end;
 
 initialization
