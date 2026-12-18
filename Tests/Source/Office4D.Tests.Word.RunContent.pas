@@ -43,12 +43,20 @@ type
 
     [Test]
     procedure Paragraph_WithHyperlinkBetweenRuns_KeepsDocumentOrder;
+
+    [Test]
+    procedure Run_WithCharacterReferences_DecodesValidOnes;
   end;
 
 implementation
 
 uses
   Office4D.Tests.PackageBuilder;
+
+const
+  LatinSmallEWithAcute = #$00E9;
+  GrinningFace         = #$D83D#$DE00;
+  DecodedTextFormat    = 'caf%0:s %0:s %1:s &#xZZ;';
 
 { TWordRunContentTests }
 
@@ -69,6 +77,15 @@ procedure TWordRunContentTests.LoadBody(const BodyXml: string);
 begin
   TTestPackage.WriteDocx(FTempFile, BodyXml);
   FDoc.LoadFromFile(FTempFile);
+end;
+
+procedure TWordRunContentTests.Run_WithCharacterReferences_DecodesValidOnes;
+begin
+  LoadBody('<w:p><w:r><w:t xml:space="preserve">caf&#233; &#xE9; &#x1F600; &#xZZ;</w:t></w:r></w:p>');
+
+  const Expected  = Format(DecodedTextFormat, [LatinSmallEWithAcute, GrinningFace]);
+  const Paragraph = FDoc.Paragraphs[0];
+  Assert.AreEqual(Expected, Paragraph.Text);
 end;
 
 procedure TWordRunContentTests.Run_WithMultipleTextElements_ReadsEveryTextElement;

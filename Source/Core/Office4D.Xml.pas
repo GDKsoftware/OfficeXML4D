@@ -36,6 +36,13 @@ type
     class function IsTagNameEnd(const Value: Char): Boolean; static;
     class function CloseTagEnd(const Xml, ClosePrefix: string; const Cursor: Integer): Integer; static;
     class function SelectAlternateContentBranch(const AlternateContentXml: string): string; static;
+    class function TryDecodeReference(const Value: string; const Start: Integer; out Decoded: string;
+                                      out ReferenceEnd: Integer): Boolean; static;
+    class function TryDecodeEntity(const Name: string; out Decoded: string): Boolean; static;
+    class function TryDecodeCharacterReference(const Name: string; out Decoded: string): Boolean; static;
+    class function TryParseCodePoint(const Digits: string; const Base: Integer; out CodePoint: Integer): Boolean; static;
+    class function DigitValueOf(const Digit: Char): Integer; static;
+    class function IsXmlCharacter(const CodePoint: Integer): Boolean; static;
   public
     class function Escape(const Value: string): string; static;
     class function Unescape(const Value: string): string; static;
@@ -113,8 +120,10 @@ type
 implementation
 
 uses
+  System.Character,
   System.Generics.Collections,
-  System.RegularExpressions;
+  System.RegularExpressions,
+  System.StrUtils;
 
 type
   /// <summary>
@@ -141,6 +150,22 @@ const
   ElementAlternateContent = 'mc:AlternateContent';
   ElementChoice = 'mc:Choice';
   ElementFallback = 'mc:Fallback';
+
+  ReferenceStart             = '&';
+  ReferenceTerminator        = ';';
+  CharacterReferenceMarker   = '#';
+  HexadecimalReferenceMarker = '#x';
+  CharacterMarkerLength      = Length(CharacterReferenceMarker);
+  HexadecimalMarkerLength    = Length(HexadecimalReferenceMarker);
+  MaxReferenceNameLength     = 32;
+  DecimalBase                = 10;
+  HexadecimalBase            = 16;
+  FirstLetterDigitValue      = 10;
+  NoDigit                    = -1;
+  MaxCodePoint               = $10FFFF;
+
+  PredefinedEntityNames:      array[0..4] of string = ('lt', 'gt', 'quot', 'apos', 'amp');
+  PredefinedEntityCharacters: array[0..4] of Char   = ('<', '>', '"', '''', '&');
 
 { TAttributeScanner }
 
@@ -235,13 +260,136 @@ end;
 
 class function TXml.Unescape(const Value: string): string;
 begin
-  Result := Value;
-  Result := StringReplace(Result, '&lt;', '<', [rfReplaceAll]);
-  Result := StringReplace(Result, '&gt;', '>', [rfReplaceAll]);
-  Result := StringReplace(Result, '&quot;', '"', [rfReplaceAll]);
-  Result := StringReplace(Result, '&apos;', '''', [rfReplaceAll]);
-  // &amp; must be decoded last so escaped entities like &amp;lt; survive intact.
-  Result := StringReplace(Result, '&amp;', '&', [rfReplaceAll]);
+  const HasReference = (Pos(ReferenceStart, Value) > 0);
+  if not HasReference then
+    Exit(Value);
+
+  const ValueLength = Length(Value);
+  const Builder     = TStringBuilder.Create(ValueLength);
+  try
+    var Cursor := 1;
+    while Cursor <= ValueLength do
+    begin
+      var Decoded: string;
+      var ReferenceEnd: Integer;
+      if TryDecodeReference(Value, Cursor, Decoded, ReferenceEnd) then
+      begin
+        Builder.Append(Decoded);
+        Cursor := ReferenceEnd + 1;
+      end
+      else
+      begin
+        Builder.Append(Value[Cursor]);
+        Inc(Cursor);
+      end;
+    end;
+
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+class function TXml.TryDecodeReference(const Value: string; const Start: Integer; out Decoded: string;
+                                       out ReferenceEnd: Integer): Boolean;
+begin
+  Decoded      := '';
+  ReferenceEnd := 0;
+
+  const IsReferenceStart = (Value[Start] = ReferenceStart);
+  if not IsReferenceStart then
+    Exit(False);
+
+  const NameCandidate = Copy(Value, Start + 1, MaxReferenceNameLength + 1);
+  const NameLength    = Pos(ReferenceTerminator, NameCandidate) - 1;
+  const IsClosed      = (NameLength > 0);
+  if not IsClosed then
+    Exit(False);
+
+  const Name = Copy(NameCandidate, 1, NameLength);
+  Result := (TryDecodeEntity(Name, Decoded) or TryDecodeCharacterReference(Name, Decoded));
+  if Result then
+    ReferenceEnd := Start + NameLength + 1;
+end;
+
+class function TXml.TryDecodeEntity(const Name: string; out Decoded: string): Boolean;
+begin
+  Decoded := '';
+
+  const EntityIndex = IndexStr(Name, PredefinedEntityNames);
+  Result := (EntityIndex >= 0);
+  if Result then
+    Decoded := PredefinedEntityCharacters[EntityIndex];
+end;
+
+class function TXml.TryDecodeCharacterReference(const Name: string; out Decoded: string): Boolean;
+begin
+  Decoded := '';
+
+  const IsCharacterReference = Name.StartsWith(CharacterReferenceMarker);
+  if not IsCharacterReference then
+    Exit(False);
+
+  var CodePoint: Integer;
+  var IsParsed: Boolean;
+  const IsHexadecimal = Name.StartsWith(HexadecimalReferenceMarker);
+  if IsHexadecimal then
+  begin
+    const HexadecimalDigits = Name.Substring(HexadecimalMarkerLength);
+    IsParsed := TryParseCodePoint(HexadecimalDigits, HexadecimalBase, CodePoint);
+  end
+  else
+  begin
+    const DecimalDigits = Name.Substring(CharacterMarkerLength);
+    IsParsed := TryParseCodePoint(DecimalDigits, DecimalBase, CodePoint);
+  end;
+
+  Result := (IsParsed and IsXmlCharacter(CodePoint));
+  if Result then
+    Decoded := Char.ConvertFromUtf32(UCS4Char(CodePoint));
+end;
+
+class function TXml.TryParseCodePoint(const Digits: string; const Base: Integer; out CodePoint: Integer): Boolean;
+begin
+  CodePoint := 0;
+  if Digits.IsEmpty then
+    Exit(False);
+
+  for var Digit in Digits do
+  begin
+    const DigitValue   = DigitValueOf(Digit);
+    const IsValidDigit = ((DigitValue <> NoDigit) and (DigitValue < Base));
+    if not IsValidDigit then
+      Exit(False);
+
+    CodePoint := CodePoint * Base + DigitValue;
+    const IsAboveMaxCodePoint = (CodePoint > MaxCodePoint);
+    if IsAboveMaxCodePoint then
+      Exit(False);
+  end;
+
+  Result := True;
+end;
+
+class function TXml.DigitValueOf(const Digit: Char): Integer;
+begin
+  case Digit of
+    '0'..'9': Result := Ord(Digit) - Ord('0');
+    'a'..'f': Result := Ord(Digit) - Ord('a') + FirstLetterDigitValue;
+    'A'..'F': Result := Ord(Digit) - Ord('A') + FirstLetterDigitValue;
+  else
+    Result := NoDigit;
+  end;
+end;
+
+class function TXml.IsXmlCharacter(const CodePoint: Integer): Boolean;
+begin
+  case CodePoint of
+    $9, $A, $D, $20..$D7FF, $E000..$FFFD, $10000..MaxCodePoint:
+      Result := True;
+  else
+    Result := False;
+  end;
 end;
 
 class function TXml.AttributeValue(const StartTag, Name: string): string;

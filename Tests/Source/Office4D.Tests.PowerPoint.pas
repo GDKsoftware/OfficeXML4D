@@ -91,13 +91,17 @@ type
 
     [Test]
     procedure RoundTrip_SpecialCharacters_ArePreserved;
+
+    [Test]
+    procedure LoadFromFile_CharacterReferences_DecodesValidOnes;
   end;
 
 implementation
 
 uses
   System.Classes,
-  Office4D.Package;
+  Office4D.Package,
+  Office4D.Tests.PackageBuilder;
 
 { TPowerPointWriteTests }
 
@@ -443,6 +447,18 @@ begin
   const Slide2 = Presentation2.Slides[0];
   Assert.AreEqual(Special, Slide2.Title, 'Title special characters should round-trip');
   Assert.AreEqual(Special, Slide2.Paragraphs[0].Text, 'Paragraph special characters should round-trip');
+end;
+
+procedure TPowerPointRoundTripTests.LoadFromFile_CharacterReferences_DecodesValidOnes;
+begin
+  const ShapeXml = '<p:sp><p:txBody><a:p><a:r><a:t>&#65;&#x42;&#xZZ;</a:t></a:r></a:p></p:txBody></p:sp>';
+  TTestPackage.WritePptx(FTempFile, ShapeXml);
+
+  FPresentation.LoadFromFile(FTempFile);
+
+  const Slide     = FPresentation.Slides[0];
+  const Paragraph = Slide.Paragraphs[0];
+  Assert.AreEqual('AB&#xZZ;', Paragraph.Text);
 end;
 
 initialization
