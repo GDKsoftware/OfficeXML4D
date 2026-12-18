@@ -73,6 +73,7 @@ type
     procedure AddLineBreak;
     procedure AddTab;
     procedure AddPageBreak;
+    procedure AddImageRun(const Image: TWordImage);
     function GetListStyle: TListStyle;
     procedure SetListStyle(const Value: TListStyle);
     function GetAlignment: TParagraphAlignment;
@@ -186,6 +187,7 @@ type
     destructor Destroy; override;
 
     procedure Clear;
+    function GetImages: TArray<TWordImage>;
 
     property Paragraphs: TList<IWordParagraph> read FParagraphs;
     property Tables: TList<IWordTable> read FTables;
@@ -423,6 +425,14 @@ procedure TWordParagraph.AddPageBreak;
 begin
   var Run := TWordRun.Create;
   Run.FText := #12;
+  FRuns.Add(Run);
+end;
+
+procedure TWordParagraph.AddImageRun(const Image: TWordImage);
+begin
+  const Run = TWordRun.Create;
+  Run.FImage    := Image;
+  Run.FHasImage := True;
   FRuns.Add(Run);
 end;
 
@@ -703,6 +713,23 @@ begin
   FFooter.Text := '';
   FFooter.ShowPageNumber := False;
   FFooter.PageNumberFormat := '';
+end;
+
+function TWordDocumentContent.GetImages: TArray<TWordImage>;
+begin
+  Result := [];
+  for var Paragraph in FParagraphs do
+  begin
+    for var RunIndex := 0 to Paragraph.RunCount - 1 do
+    begin
+      const Run = Paragraph.Runs[RunIndex];
+      if Run.HasImage then
+      begin
+        const Image = Run.Image;
+        Result := Result + [Image];
+      end;
+    end;
+  end;
 end;
 
 end.

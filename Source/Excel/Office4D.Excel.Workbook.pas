@@ -8,6 +8,7 @@ uses
   Office4D.Excel,
   Office4D.Metadata,
   Office4D.Package,
+  Office4D.Package.ReadLimits,
   Office4D.Excel.Model;
 
 type
@@ -19,6 +20,7 @@ type
   TExcelWorkbook = class(TInterfacedObject, IExcelWorkbook)
   private
     FContent: TExcelWorkbookContent;
+    FReadLimits: TPackageReadLimits;
 
     procedure ReadPackage(const Package: TOXMLPackage);
     procedure WriteToZip(const Zip: TZipFile);
@@ -37,6 +39,8 @@ type
     function GetMetadata: TDocumentMetadata;
     function GetRecalculateOnLoad: Boolean;
     procedure SetRecalculateOnLoad(const Value: Boolean);
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
 
     function AddSheet(const Name: string): IExcelSheet;
     function SheetByName(const Name: string): IExcelSheet;
@@ -76,6 +80,7 @@ begin
 
   var Package := TOXMLPackage.Create;
   try
+    Package.ReadLimits := FReadLimits;
     Package.Open(FileName);
     ReadPackage(Package);
     Package.Close;
@@ -88,12 +93,23 @@ procedure TExcelWorkbook.LoadFromStream(const Stream: TStream);
 begin
   var Package := TOXMLPackage.Create;
   try
+    Package.ReadLimits := FReadLimits;
     Package.Open(Stream);
     ReadPackage(Package);
     Package.Close;
   finally
     Package.Free;
   end;
+end;
+
+function TExcelWorkbook.GetReadLimits: TPackageReadLimits;
+begin
+  Result := FReadLimits;
+end;
+
+procedure TExcelWorkbook.SetReadLimits(const Value: TPackageReadLimits);
+begin
+  FReadLimits := Value;
 end;
 
 procedure TExcelWorkbook.ReadPackage(const Package: TOXMLPackage);

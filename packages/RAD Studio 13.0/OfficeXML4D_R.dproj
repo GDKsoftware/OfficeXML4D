@@ -101,6 +101,7 @@
         <DCCReference Include="..\..\Source\Common\Office4D.Metadata.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Errors.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Package.pas"/>
+        <DCCReference Include="..\..\Source\Core\Office4D.Package.ReadLimits.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Relationships.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Types.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Xml.pas"/>

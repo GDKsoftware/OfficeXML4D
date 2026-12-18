@@ -6,7 +6,8 @@ uses
   System.Classes,
   System.SysUtils,
   System.Generics.Collections,
-  Office4D.Metadata;
+  Office4D.Metadata,
+  Office4D.Package.ReadLimits;
 
 type
   {$SCOPEDENUMS ON}
@@ -84,6 +85,7 @@ type
     Width: Integer;
     Height: Integer;
     Extension: string;
+    PartName: string;
     class function Create(const AData: TBytes; const AExtension: string; AWidth, AHeight: Integer): TWordImage; static;
   end;
 
@@ -267,12 +269,20 @@ type
     function GetTable(Index: Integer): IWordTable;
     function AddTable(const Rows, Cols: Integer): IWordTable;
 
+    function GetImageCount: Integer;
+    function GetImage(const Index: Integer): TWordImage;
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
+
     property Text: string read GetText;
     property Metadata: TDocumentMetadata read GetMetadata;
     property ParagraphCount: Integer read GetParagraphCount;
     property Paragraphs[Index: Integer]: IWordParagraph read GetParagraph;
     property TableCount: Integer read GetTableCount;
     property Tables[Index: Integer]: IWordTable read GetTable;
+    property ImageCount: Integer read GetImageCount;
+    property Images[const Index: Integer]: TWordImage read GetImage;
+    property ReadLimits: TPackageReadLimits read GetReadLimits write SetReadLimits;
 
     function GetPageOrientation: TPageOrientation;
     procedure SetPageOrientation(const Value: TPageOrientation);

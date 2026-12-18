@@ -146,6 +146,7 @@
         <DCCReference Include="..\..\Source\Core\Office4D.Types.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Errors.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Package.pas"/>
+        <DCCReference Include="..\..\Source\Core\Office4D.Package.ReadLimits.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Relationships.pas"/>
         <DCCReference Include="..\..\Source\Core\Office4D.Xml.pas"/>
         <DCCReference Include="..\..\Source\Common\Office4D.Metadata.pas"/>
@@ -168,6 +169,8 @@
         <DCCReference Include="Office4D.Tests.Samples.pas"/>
         <DCCReference Include="Office4D.Tests.PackageBuilder.pas"/>
         <DCCReference Include="Office4D.Tests.Package.pas"/>
+        <DCCReference Include="Office4D.Tests.Package.ReadLimits.pas"/>
+        <DCCReference Include="Office4D.Tests.Word.Images.pas"/>
         <DCCReference Include="Office4D.Tests.Relationships.pas"/>
         <DCCReference Include="Office4D.Tests.Metadata.pas"/>
         <DCCReference Include="Office4D.Tests.Word.pas"/>

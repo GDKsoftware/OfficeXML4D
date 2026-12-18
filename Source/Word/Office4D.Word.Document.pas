@@ -8,6 +8,7 @@ uses
   Office4D.Word,
   Office4D.Metadata,
   Office4D.Package,
+  Office4D.Package.ReadLimits,
   Office4D.Word.Model;
 
 type
@@ -20,7 +21,9 @@ type
   private
     FContent: TWordDocumentContent;
     FPackage: TOXMLPackage;
+    FReadLimits: TPackageReadLimits;
 
+    procedure CreatePackage;
     procedure LoadFromPackage;
     procedure WriteToZip(const Zip: TZipFile);
   public
@@ -43,6 +46,11 @@ type
     function GetTable(Index: Integer): IWordTable;
     function AddTable(const Rows, Cols: Integer): IWordTable;
 
+    function GetImageCount: Integer;
+    function GetImage(const Index: Integer): TWordImage;
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
+
     function GetPageOrientation: TPageOrientation;
     procedure SetPageOrientation(const Value: TPageOrientation);
     function GetPageMargins: TPageMargins;
@@ -57,6 +65,9 @@ uses
   System.SysUtils,
   Office4D.Word.Reader,
   Office4D.Word.Writer;
+
+const
+  ImageIndexOutOfRangeMessage = 'Image index %d is out of range (image count %d)';
 
 { TWordDocument }
 
@@ -78,7 +89,7 @@ begin
   FreeAndNil(FPackage);
   FContent.Clear;
 
-  FPackage := TOXMLPackage.Create;
+  CreatePackage;
   FPackage.Open(FileName);
 
   LoadFromPackage;
@@ -89,10 +100,16 @@ begin
   FreeAndNil(FPackage);
   FContent.Clear;
 
-  FPackage := TOXMLPackage.Create;
+  CreatePackage;
   FPackage.Open(Stream);
 
   LoadFromPackage;
+end;
+
+procedure TWordDocument.CreatePackage;
+begin
+  FPackage := TOXMLPackage.Create;
+  FPackage.ReadLimits := FReadLimits;
 end;
 
 procedure TWordDocument.LoadFromPackage;
@@ -189,6 +206,33 @@ begin
   Table.AnchorIndex := FContent.Paragraphs.Count;
   FContent.Tables.Add(Table);
   Result := Table;
+end;
+
+function TWordDocument.GetImageCount: Integer;
+begin
+  const Images = FContent.GetImages;
+  Result := Length(Images);
+end;
+
+function TWordDocument.GetImage(const Index: Integer): TWordImage;
+begin
+  const Images     = FContent.GetImages;
+  const ImageCount = Length(Images);
+  const IsInRange  = ((Index >= 0) and (Index < ImageCount));
+  if not IsInRange then
+    raise EArgumentOutOfRangeException.CreateFmt(ImageIndexOutOfRangeMessage, [Index, ImageCount]);
+
+  Result := Images[Index];
+end;
+
+function TWordDocument.GetReadLimits: TPackageReadLimits;
+begin
+  Result := FReadLimits;
+end;
+
+procedure TWordDocument.SetReadLimits(const Value: TPackageReadLimits);
+begin
+  FReadLimits := Value;
 end;
 
 function TWordDocument.GetPageOrientation: TPageOrientation;

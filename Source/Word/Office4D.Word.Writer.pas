@@ -86,6 +86,17 @@ const
   GridColumnXml                = '<w:gridCol/>';
   GridColumnWithWidthXmlFormat = '<w:gridCol w:w="%d"/>';
 
+  ContentTypeJpeg = 'image/jpeg';
+  ContentTypePng  = 'image/png';
+  ContentTypeTiff = 'image/tiff';
+
+  ImageExtensions: array[0..9] of string   = ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'emf', 'wmf', 'tif', 'tiff', 'svg');
+  ImageContentTypes: array[0..9] of string = (ContentTypeJpeg, ContentTypeJpeg, ContentTypePng, 'image/gif', 'image/bmp',
+                                              'image/x-emf', 'image/x-wmf', ContentTypeTiff, ContentTypeTiff,
+                                              'image/svg+xml');
+
+  DefaultImageContentType = ContentTypePng;
+
 { TWordDocumentWriter }
 
 constructor TWordDocumentWriter.Create(const Content: TWordDocumentContent);
@@ -756,17 +767,16 @@ end;
 
 function TWordDocumentWriter.GetImageContentType(const Extension: string): string;
 begin
-  var Ext := LowerCase(Extension);
-  if (Ext = 'jpg') or (Ext = 'jpeg') then
-    Result := 'image/jpeg'
-  else if Ext = 'png' then
-    Result := 'image/png'
-  else if Ext = 'gif' then
-    Result := 'image/gif'
-  else if Ext = 'bmp' then
-    Result := 'image/bmp'
-  else
-    Result := 'image/png';
+  const LowerExtension = LowerCase(Extension);
+
+  for var Index := Low(ImageExtensions) to High(ImageExtensions) do
+  begin
+    const IsMatch = (ImageExtensions[Index] = LowerExtension);
+    if IsMatch then
+      Exit(ImageContentTypes[Index]);
+  end;
+
+  Result := DefaultImageContentType;
 end;
 
 function TWordDocumentWriter.GenerateDrawingXml(const ImageRun: TWordRun; ImageIndex: Integer; RelIdOffset: Integer): string;

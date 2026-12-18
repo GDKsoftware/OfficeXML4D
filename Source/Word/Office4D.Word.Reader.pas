@@ -4,9 +4,11 @@ interface
 
 uses
   System.Generics.Collections,
+  System.RegularExpressions,
   Office4D.Word,
   Office4D.Package,
   Office4D.Word.Model,
+  Office4D.Relationships,
   Office4D.Xml;
 
 type
@@ -20,6 +22,7 @@ type
   private
     FPackage: TOXMLPackage;
     FContent: TWordDocumentContent;
+    FDocumentRels: TRelationships;
 
     procedure ReadHeaderFooter(const HyperlinkMap: TDictionary<string, string>);
     procedure ReadDocument(const HyperlinkMap: TDictionary<string, string>);
@@ -33,12 +36,25 @@ type
     procedure ParseHyperlink(const Para: TWordParagraph; const Hyperlink: TXmlElement;
       const HyperlinkMap: TDictionary<string, string>);
     procedure ParseRun(const Para: TWordParagraph; const RunXml, Hyperlink: string);
+    function FindPictures(const RunXml: string): TArray<TXmlElement>;
+    function TryGetPictureAt(const Pictures: TArray<TXmlElement>; const Position: Integer; out Picture: TXmlElement): Boolean;
+    procedure ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);
+    procedure ParsePicture(const Para: TWordParagraph; const Picture: TXmlElement);
+    procedure ParseDrawing(const Para: TWordParagraph; const DrawingXml: string);
+    function TryGetDrawingExtent(const DrawingXml: string; out Width, Height: Integer): Boolean;
+    procedure ParseVmlPicture(const Para: TWordParagraph; const PictureXml: string);
+    function VmlLengthOf(const Style, PropertyName: string): Integer;
+    function EmuPerVmlUnit(const LengthUnit: string): Integer;
+    procedure AddImageRun(const Para: TWordParagraph; const RelationshipId: string; const Width, Height: Integer);
+    function TryResolveImagePart(const RelationshipId: string; out PartName: string): Boolean;
+    function ExtensionOfPart(const PartName: string): string;
     procedure ApplyListStyle(const Para: TWordParagraph; const ParagraphXml: string);
-    procedure ParseDocumentRels(const XmlContent: string; const Hyperlinks: TDictionary<string, string>);
+    procedure ParseDocumentRels(const Hyperlinks: TDictionary<string, string>);
     procedure AddFirstPartPath(const Hyperlinks: TDictionary<string, string>; const Key, Target: string);
     procedure ParseHeaderFooterXml(const XmlContent: string; const Target: IWordHeaderFooter);
   public
     constructor Create(const Package: TOXMLPackage; const Content: TWordDocumentContent);
+    destructor Destroy; override;
 
     procedure Read;
   end;
@@ -47,9 +63,7 @@ implementation
 
 uses
   System.SysUtils,
-  System.RegularExpressions,
   Office4D.Metadata,
-  Office4D.Relationships,
   Office4D.Types,
   Office4D.Word.PageNumber;
 
@@ -66,15 +80,47 @@ const
   AttributeVal = 'w:val';
   AttributeRelationshipId = 'r:id';
 
+  AttributeEmbed        = 'r:embed';
+  AttributeStyle        = 'style';
+  AttributeExtentWidth  = 'cx';
+  AttributeExtentHeight = 'cy';
+
+  ElementDrawing      = 'w:drawing';
+  ElementPicture      = 'w:pict';
+  ElementExtent       = 'wp:extent';
+  ElementBlip         = 'a:blip';
+  ElementVmlShape     = 'v:shape';
+  ElementVmlImageData = 'v:imagedata';
+  DrawingOpenTag      = '<' + ElementDrawing;
+  BreakOpenTag        = '<w:br';
+  TabOpenTag          = '<w:tab';
+
   RelTypeSuffixHyperlink = '/hyperlink';
-  RelTypeSuffixHeader = '/header';
-  RelTypeSuffixFooter = '/footer';
+  RelTypeSuffixHeader    = '/header';
+  RelTypeSuffixFooter    = '/footer';
+  RelTypeSuffixImage     = '/image';
+
+  PartSeparator      = '/';
+  ExtensionSeparator = '.';
+  UnknownSize        = 0;
+
+  VmlWidthProperty       = 'width';
+  VmlHeightProperty      = 'height';
+  VmlLengthPatternFormat = '(?:^|;)\s*%s\s*:\s*([0-9]*\.?[0-9]+)\s*(pt|in|cm|mm|px)?\s*(?:;|$)';
+  VmlUnitPoint           = 'pt';
+  VmlUnitInch            = 'in';
+  VmlUnitCentimeter      = 'cm';
+  VmlUnitMillimeter      = 'mm';
+  EmuPerPoint            = 12700;
+  EmuPerInch             = 914400;
+  EmuPerCentimeter       = 360000;
+  EmuPerMillimeter       = 36000;
+  EmuPerPixel            = 9525;
 
   TextElementPattern = '<w:t(?:\s[^>]*)?>([^<]*)</w:t>';
 
-  /// Matches a w:t element with its text, or a standalone w:br or w:tab, so the
-  /// children of a run can be walked in document order.
-  RunContentPattern = TextElementPattern + '|<w:t\s*/>|<w:br(?:\s[^>]*)?/?>|<w:tab(?:\s[^>]*)?/?>';
+  RunContentPattern = TextElementPattern + '|<w:t\s*/>|<w:br(?:\s[^>]*)?/?>|<w:tab(?:\s[^>]*)?/?>' +
+                      '|<w:drawing[\s>]|<w:pict[\s>]';
 
 { TWordDocumentReader }
 
@@ -83,6 +129,13 @@ begin
   inherited Create;
   FPackage := Package;
   FContent := Content;
+  FDocumentRels := TRelationships.Create;
+end;
+
+destructor TWordDocumentReader.Destroy;
+begin
+  FDocumentRels.Free;
+  inherited;
 end;
 
 procedure TWordDocumentReader.Read;
@@ -91,7 +144,9 @@ begin
   try
     if FPackage.PartExists(PartDocumentRels) then
     begin
-      ParseDocumentRels(FPackage.GetPartContent(PartDocumentRels), HyperlinkMap);
+      const DocumentRelsXml = FPackage.GetPartContent(PartDocumentRels);
+      FDocumentRels.LoadFromXml(DocumentRelsXml);
+      ParseDocumentRels(HyperlinkMap);
       ReadHeaderFooter(HyperlinkMap);
     end;
 
@@ -239,39 +294,217 @@ end;
 
 procedure TWordDocumentReader.ParseRun(const Para: TWordParagraph; const RunXml, Hyperlink: string);
 begin
+  const Pictures = FindPictures(RunXml);
+
   for var Match in TRegEx.Matches(RunXml, RunContentPattern, [roIgnoreCase]) do
   begin
-    if Match.Value.StartsWith('<w:br') then
-      Para.AddLineBreak
-    else if Match.Value.StartsWith('<w:tab') then
-      Para.AddTab
-    else if Match.Groups.Count > 1 then
+    var Picture: TXmlElement;
+    if TryGetPictureAt(Pictures, Match.Index, Picture) then
+      ParsePicture(Para, Picture)
+    else
+      ParseRunText(Para, Match, Hyperlink);
+  end;
+end;
+
+function TWordDocumentReader.FindPictures(const RunXml: string): TArray<TXmlElement>;
+begin
+  const Drawings    = TXml.FindElements(RunXml, ElementDrawing);
+  const VmlPictures = TXml.FindElements(RunXml, ElementPicture);
+  Result := Drawings + VmlPictures;
+end;
+
+function TWordDocumentReader.TryGetPictureAt(const Pictures: TArray<TXmlElement>; const Position: Integer;
+                                             out Picture: TXmlElement): Boolean;
+begin
+  for var Candidate in Pictures do
+  begin
+    const StartsAtPosition = (Candidate.StartPos = Position);
+    if StartsAtPosition then
     begin
-      var TextValue := TXml.Unescape(Match.Groups[1].Value);
-      if TextValue <> '' then
-        Para.AddRun(TextValue).Hyperlink := Hyperlink;
+      Picture := Candidate;
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+procedure TWordDocumentReader.ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);
+begin
+  const MatchedXml   = Match.Value;
+  const IsBreak      = MatchedXml.StartsWith(BreakOpenTag);
+  const IsTab        = MatchedXml.StartsWith(TabOpenTag);
+  const HasTextGroup = (Match.Groups.Count > 1);
+
+  if IsBreak then
+  begin
+    Para.AddLineBreak;
+  end
+  else if IsTab then
+  begin
+    Para.AddTab;
+  end
+  else if HasTextGroup then
+  begin
+    const EscapedText = Match.Groups[1].Value;
+    const TextValue   = TXml.Unescape(EscapedText);
+    const HasText     = (TextValue <> '');
+    if HasText then
+    begin
+      const Run = Para.AddRun(TextValue);
+      Run.Hyperlink := Hyperlink;
     end;
   end;
 end;
 
-procedure TWordDocumentReader.ParseDocumentRels(const XmlContent: string;
-  const Hyperlinks: TDictionary<string, string>);
+procedure TWordDocumentReader.ParsePicture(const Para: TWordParagraph; const Picture: TXmlElement);
 begin
-  var Rels := TRelationships.Create;
-  try
-    Rels.LoadFromXml(XmlContent);
+  const OpenTag   = Picture.OpenTag;
+  const IsDrawing = OpenTag.StartsWith(DrawingOpenTag);
+  if IsDrawing then
+    ParseDrawing(Para, Picture.Inner)
+  else
+    ParseVmlPicture(Para, Picture.Inner);
+end;
 
-    for var Relationship in Rels.Relationships do
+procedure TWordDocumentReader.ParseDrawing(const Para: TWordParagraph; const DrawingXml: string);
+begin
+  var Width: Integer;
+  var Height: Integer;
+  if not TryGetDrawingExtent(DrawingXml, Width, Height) then
+  begin
+    Width  := UnknownSize;
+    Height := UnknownSize;
+  end;
+
+  for var Blip in TXml.FindElements(DrawingXml, ElementBlip) do
+  begin
+    const RelationshipId = Blip.Attribute(AttributeEmbed);
+    AddImageRun(Para, RelationshipId, Width, Height);
+  end;
+end;
+
+function TWordDocumentReader.TryGetDrawingExtent(const DrawingXml: string; out Width, Height: Integer): Boolean;
+begin
+  var Extent: TXmlElement;
+  Result := TXml.TryFindElement(DrawingXml, ElementExtent, Extent);
+  if not Result then
+    Exit;
+
+  const WidthText  = Extent.Attribute(AttributeExtentWidth);
+  const HeightText = Extent.Attribute(AttributeExtentHeight);
+  Width  := StrToIntDef(WidthText, UnknownSize);
+  Height := StrToIntDef(HeightText, UnknownSize);
+end;
+
+procedure TWordDocumentReader.ParseVmlPicture(const Para: TWordParagraph; const PictureXml: string);
+begin
+  for var Shape in TXml.FindElements(PictureXml, ElementVmlShape) do
+  begin
+    const Style  = Shape.Attribute(AttributeStyle);
+    const Width  = VmlLengthOf(Style, VmlWidthProperty);
+    const Height = VmlLengthOf(Style, VmlHeightProperty);
+
+    for var ImageData in TXml.FindElements(Shape.Inner, ElementVmlImageData) do
     begin
-      if Relationship.RelType.EndsWith(RelTypeSuffixHyperlink) then
-        Hyperlinks.AddOrSetValue(Relationship.Id, Relationship.Target)
-      else if Relationship.RelType.EndsWith(RelTypeSuffixHeader) then
-        AddFirstPartPath(Hyperlinks, KeyHeader, Relationship.Target)
-      else if Relationship.RelType.EndsWith(RelTypeSuffixFooter) then
-        AddFirstPartPath(Hyperlinks, KeyFooter, Relationship.Target);
+      const RelationshipId = ImageData.Attribute(AttributeRelationshipId);
+      AddImageRun(Para, RelationshipId, Width, Height);
     end;
-  finally
-    Rels.Free;
+  end;
+end;
+
+function TWordDocumentReader.VmlLengthOf(const Style, PropertyName: string): Integer;
+begin
+  const Pattern = Format(VmlLengthPatternFormat, [PropertyName]);
+  const Match   = TRegEx.Match(Style, Pattern, [roIgnoreCase]);
+  if not Match.Success then
+    Exit(UnknownSize);
+
+  const AmountText  = Match.Groups[1].Value;
+  const LengthUnit  = Match.Groups[2].Value;
+  const Amount      = StrToFloatDef(AmountText, UnknownSize, TFormatSettings.Invariant);
+  const EmuPerUnit  = EmuPerVmlUnit(LengthUnit);
+  const Emu: Double = Amount * EmuPerUnit;
+  const IsInRange   = ((Emu >= 0) and (Emu <= MaxInt));
+  if not IsInRange then
+    Exit(UnknownSize);
+
+  Result := Round(Emu);
+end;
+
+function TWordDocumentReader.EmuPerVmlUnit(const LengthUnit: string): Integer;
+begin
+  if SameText(LengthUnit, VmlUnitPoint) then
+    Result := EmuPerPoint
+  else if SameText(LengthUnit, VmlUnitInch) then
+    Result := EmuPerInch
+  else if SameText(LengthUnit, VmlUnitCentimeter) then
+    Result := EmuPerCentimeter
+  else if SameText(LengthUnit, VmlUnitMillimeter) then
+    Result := EmuPerMillimeter
+  else
+    Result := EmuPerPixel;
+end;
+
+procedure TWordDocumentReader.AddImageRun(const Para: TWordParagraph; const RelationshipId: string;
+                                          const Width, Height: Integer);
+begin
+  var PartName: string;
+  if not TryResolveImagePart(RelationshipId, PartName) then
+    Exit;
+
+  const ImageBytes = FPackage.GetPartBytes(PartName);
+  const Extension  = ExtensionOfPart(PartName);
+  var Image := TWordImage.Create(ImageBytes, Extension, Width, Height);
+  Image.PartName := PartName;
+  Para.AddImageRun(Image);
+end;
+
+function TWordDocumentReader.TryResolveImagePart(const RelationshipId: string; out PartName: string): Boolean;
+begin
+  var Relationship: TRelationship;
+  const IsKnown = FDocumentRels.TryGetById(RelationshipId, Relationship);
+  if not IsKnown then
+    Exit(False);
+
+  const RelType    = Relationship.RelType;
+  const IsImage    = RelType.EndsWith(RelTypeSuffixImage);
+  const IsEmbedded = (IsImage and not Relationship.IsExternal);
+  if not IsEmbedded then
+    Exit(False);
+
+  PartName := TRelationships.ResolveTarget(PartDocument, Relationship.Target);
+  Result   := FPackage.PartExists(PartName);
+end;
+
+function TWordDocumentReader.ExtensionOfPart(const PartName: string): string;
+begin
+  const FileNameStart  = PartName.LastIndexOf(PartSeparator) + 1;
+  const FileName       = PartName.Substring(FileNameStart);
+  const SeparatorIndex = FileName.LastIndexOf(ExtensionSeparator);
+  const HasExtension   = (SeparatorIndex >= 0);
+  if not HasExtension then
+    Exit('');
+
+  const Extension = FileName.Substring(SeparatorIndex + 1);
+  Result := Extension.ToLower;
+end;
+
+procedure TWordDocumentReader.ParseDocumentRels(const Hyperlinks: TDictionary<string, string>);
+begin
+  for var Relationship in FDocumentRels.Relationships do
+  begin
+    const RelType     = Relationship.RelType;
+    const IsHyperlink = RelType.EndsWith(RelTypeSuffixHyperlink);
+    const IsHeader    = RelType.EndsWith(RelTypeSuffixHeader);
+    const IsFooter    = RelType.EndsWith(RelTypeSuffixFooter);
+
+    if IsHyperlink then
+      Hyperlinks.AddOrSetValue(Relationship.Id, Relationship.Target)
+    else if IsHeader then
+      AddFirstPartPath(Hyperlinks, KeyHeader, Relationship.Target)
+    else if IsFooter then
+      AddFirstPartPath(Hyperlinks, KeyFooter, Relationship.Target);
   end;
 end;
 

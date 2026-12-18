@@ -2,6 +2,9 @@ unit Office4D.Tests.PackageBuilder;
 
 interface
 
+uses
+  System.SysUtils;
+
 type
   /// <summary>
   /// One part of a package written by TTestPackage.WriteParts: its name in the
@@ -22,9 +25,20 @@ type
   /// wrapping an OPC package needs to be openable at all.
   /// </summary>
   TTestPackage = record
+  private
+    class function IsHeaderOf(const ZipBytes, NameBytes: TBytes; const Offset: Integer; const Signature: Cardinal;
+                              const NameLengthOffset, NameOffset: Integer): Boolean; static;
+    class function ReadUInt16(const ZipBytes: TBytes; const Offset: Integer): Cardinal; static;
+    class function ReadUInt32(const ZipBytes: TBytes; const Offset: Integer): Cardinal; static;
+    class procedure WriteUInt32(const ZipBytes: TBytes; const Offset: Integer; const Value: Cardinal); static;
+
   public
     /// Writes a .docx whose w:body holds BodyXml.
     class procedure WriteDocx(const FileName, BodyXml: string); static;
+
+    class procedure WriteDocxWithParts(const FileName, BodyXml: string; const ExtraParts: TArray<TTestPart>); static;
+
+    class procedure OverwriteDeclaredSize(const FileName, PartName: string; const DeclaredSize: Cardinal); static;
 
     /// Writes a single slide .pptx whose p:spTree holds SlideXml.
     class procedure WritePptx(const FileName, SlideXml: string); static;
@@ -40,7 +54,7 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  System.IOUtils,
   System.Zip;
 
 const
@@ -151,6 +165,20 @@ const
 
   SheetSuffix = '</sheetData></worksheet>';
 
+  LocalHeaderSignature          = $04034B50;
+  LocalHeaderSizeOffset         = 22;
+  LocalHeaderNameLengthOffset   = 26;
+  LocalHeaderNameOffset         = 30;
+  CentralHeaderSignature        = $02014B50;
+  CentralHeaderSizeOffset       = 24;
+  CentralHeaderNameLengthOffset = 28;
+  CentralHeaderNameOffset       = 46;
+  BitsPerByte                   = 8;
+  BytesPerWord                  = 2;
+  BitsPerWord                   = BytesPerWord * BitsPerByte;
+  BytesPerUInt32                = 4;
+  ByteMask                      = $FF;
+
 { TTestPart }
 
 class function TTestPart.Create(const Name, Content: string): TTestPart;
@@ -178,15 +206,79 @@ end;
 
 class procedure TTestPackage.WriteDocx(const FileName, BodyXml: string);
 begin
-  var Zip := TZipFile.Create;
-  try
-    Zip.Open(FileName, zmWrite);
-    Zip.Add(TEncoding.UTF8.GetBytes(DocxContentTypesXml), '[Content_Types].xml');
-    Zip.Add(TEncoding.UTF8.GetBytes(DocxRootRelsXml), '_rels/.rels');
-    Zip.Add(TEncoding.UTF8.GetBytes(DocumentPrefix + BodyXml + DocumentSuffix), 'word/document.xml');
-    Zip.Close;
-  finally
-    Zip.Free;
+  WriteDocxWithParts(FileName, BodyXml, []);
+end;
+
+class procedure TTestPackage.WriteDocxWithParts(const FileName, BodyXml: string; const ExtraParts: TArray<TTestPart>);
+begin
+  const DocumentXml   = DocumentPrefix + BodyXml + DocumentSuffix;
+  const StandardParts: TArray<TTestPart> = [TTestPart.Create('[Content_Types].xml', DocxContentTypesXml),
+                                            TTestPart.Create('_rels/.rels', DocxRootRelsXml),
+                                            TTestPart.Create('word/document.xml', DocumentXml)];
+  const AllParts: TArray<TTestPart> = StandardParts + ExtraParts;
+  WriteParts(FileName, AllParts);
+end;
+
+class procedure TTestPackage.OverwriteDeclaredSize(const FileName, PartName: string; const DeclaredSize: Cardinal);
+begin
+  const ZipBytes  = TFile.ReadAllBytes(FileName);
+  const NameBytes = TEncoding.UTF8.GetBytes(PartName);
+
+  for var Offset := 0 to Length(ZipBytes) - CentralHeaderNameOffset do
+  begin
+    const IsLocalHeader = IsHeaderOf(ZipBytes, NameBytes, Offset, LocalHeaderSignature,
+                                     LocalHeaderNameLengthOffset, LocalHeaderNameOffset);
+    const IsCentralHeader = IsHeaderOf(ZipBytes, NameBytes, Offset, CentralHeaderSignature,
+                                       CentralHeaderNameLengthOffset, CentralHeaderNameOffset);
+    if IsLocalHeader then
+      WriteUInt32(ZipBytes, Offset + LocalHeaderSizeOffset, DeclaredSize);
+    if IsCentralHeader then
+      WriteUInt32(ZipBytes, Offset + CentralHeaderSizeOffset, DeclaredSize);
+  end;
+
+  TFile.WriteAllBytes(FileName, ZipBytes);
+end;
+
+class function TTestPackage.IsHeaderOf(const ZipBytes, NameBytes: TBytes; const Offset: Integer; const Signature: Cardinal;
+                                       const NameLengthOffset, NameOffset: Integer): Boolean;
+begin
+  const FoundSignature = ReadUInt32(ZipBytes, Offset);
+  const IsSignature    = (FoundSignature = Signature);
+  if not IsSignature then
+    Exit(False);
+
+  const NameLength      = ReadUInt16(ZipBytes, Offset + NameLengthOffset);
+  const NameStart       = Offset + NameOffset;
+  const NameFits        = (NameStart + Integer(NameLength) <= Length(ZipBytes));
+  const HasSameSize     = (Integer(NameLength) = Length(NameBytes));
+  const CanHoldSameName = (NameFits and HasSameSize);
+  if not CanHoldSameName then
+    Exit(False);
+
+  const FoundNameBytes = Copy(ZipBytes, NameStart, NameLength);
+  const ExpectedName   = TEncoding.UTF8.GetString(NameBytes);
+  const FoundName      = TEncoding.UTF8.GetString(FoundNameBytes);
+  Result := (FoundName = ExpectedName);
+end;
+
+class function TTestPackage.ReadUInt16(const ZipBytes: TBytes; const Offset: Integer): Cardinal;
+begin
+  Result := ZipBytes[Offset] or (ZipBytes[Offset + 1] shl BitsPerByte);
+end;
+
+class function TTestPackage.ReadUInt32(const ZipBytes: TBytes; const Offset: Integer): Cardinal;
+begin
+  const LowWord  = ReadUInt16(ZipBytes, Offset);
+  const HighWord = ReadUInt16(ZipBytes, Offset + BytesPerWord);
+  Result := LowWord or (HighWord shl BitsPerWord);
+end;
+
+class procedure TTestPackage.WriteUInt32(const ZipBytes: TBytes; const Offset: Integer; const Value: Cardinal);
+begin
+  for var ByteIndex := 0 to BytesPerUInt32 - 1 do
+  begin
+    const Shift = ByteIndex * BitsPerByte;
+    ZipBytes[Offset + ByteIndex] := (Value shr Shift) and ByteMask;
   end;
 end;
 
