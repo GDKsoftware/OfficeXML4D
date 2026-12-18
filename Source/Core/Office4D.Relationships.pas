@@ -12,6 +12,9 @@ type
     Id: string;
     RelType: string;
     Target: string;
+    TargetMode: string;
+
+    function IsExternal: Boolean;
   end;
 
   TRelationshipList = TList<TRelationship>;
@@ -61,12 +64,19 @@ uses
   Office4D.Xml;
 
 const
-  ElementRelationship = 'Relationship';
-  PartSeparator = '/';
-  RelationshipsFolder = '_rels/';
+  ElementRelationship    = 'Relationship';
+  AttributeTargetMode    = 'TargetMode';
+  TargetModeExternal     = 'External';
+  PartSeparator          = '/';
+  RelationshipsFolder    = '_rels/';
   RelationshipsExtension = '.rels';
-  ParentSegment = '..';
-  CurrentSegment = '.';
+  ParentSegment          = '..';
+  CurrentSegment         = '.';
+
+function TRelationship.IsExternal: Boolean;
+begin
+  Result := SameText(TargetMode, TargetModeExternal);
+end;
 
 { TRelationships }
 
@@ -148,6 +158,7 @@ begin
     Rel.Id := Element.Attribute('Id');
     Rel.RelType := Element.Attribute('Type');
     Rel.Target := Element.Attribute('Target');
+    Rel.TargetMode := Element.Attribute(AttributeTargetMode);
     FRelationships.Add(Rel);
   end;
 end;

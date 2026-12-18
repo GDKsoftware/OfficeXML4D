@@ -36,6 +36,7 @@ contains
   Office4D.Metadata in '..\..\Source\Common\Office4D.Metadata.pas',
   Office4D.Errors in '..\..\Source\Core\Office4D.Errors.pas',
   Office4D.Package in '..\..\Source\Core\Office4D.Package.pas',
+  Office4D.Package.ReadLimits in '..\..\Source\Core\Office4D.Package.ReadLimits.pas',
   Office4D.Relationships in '..\..\Source\Core\Office4D.Relationships.pas',
   Office4D.Types in '..\..\Source\Core\Office4D.Types.pas',
   Office4D.Xml in '..\..\Source\Core\Office4D.Xml.pas',

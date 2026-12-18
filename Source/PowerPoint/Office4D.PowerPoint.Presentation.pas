@@ -8,6 +8,7 @@ uses
   Office4D.PowerPoint,
   Office4D.Metadata,
   Office4D.Package,
+  Office4D.Package.ReadLimits,
   Office4D.PowerPoint.Model;
 
 type
@@ -20,7 +21,9 @@ type
   private
     FContent: TPowerPointContent;
     FPackage: TOXMLPackage;
+    FReadLimits: TPackageReadLimits;
 
+    procedure CreatePackage;
     procedure ParsePackage;
     procedure WriteToZip(const Zip: TZipFile);
 
@@ -39,6 +42,8 @@ type
 
     function AddSlide: IPowerPointSlide; overload;
     function AddSlide(const Title: string): IPowerPointSlide; overload;
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
   end;
 
 implementation
@@ -106,7 +111,7 @@ begin
   FreeAndNil(FPackage);
   FContent.Clear;
 
-  FPackage := TOXMLPackage.Create;
+  CreatePackage;
   FPackage.Open(FileName);
   ParsePackage;
 end;
@@ -116,9 +121,25 @@ begin
   FreeAndNil(FPackage);
   FContent.Clear;
 
-  FPackage := TOXMLPackage.Create;
+  CreatePackage;
   FPackage.Open(Stream);
   ParsePackage;
+end;
+
+procedure TPowerPointPresentation.CreatePackage;
+begin
+  FPackage := TOXMLPackage.Create;
+  FPackage.ReadLimits := FReadLimits;
+end;
+
+function TPowerPointPresentation.GetReadLimits: TPackageReadLimits;
+begin
+  Result := FReadLimits;
+end;
+
+procedure TPowerPointPresentation.SetReadLimits(const Value: TPackageReadLimits);
+begin
+  FReadLimits := Value;
 end;
 
 procedure TPowerPointPresentation.ParsePackage;

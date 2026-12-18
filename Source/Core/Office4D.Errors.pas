@@ -12,6 +12,9 @@ type
   EPackageNotFound = class(EPackageException);
   EPackageInvalid = class(EPackageException);
   EPartNotFound = class(EPackageException);
+  EPackageLimitExceeded = class(EPackageException);
+  EPartTooLarge = class(EPackageLimitExceeded);
+  EPackageTooLarge = class(EPackageLimitExceeded);
 
   EWordDocumentException = class(EOfficeDocumentException);
   EExcelWorkbookException = class(EOfficeDocumentException);

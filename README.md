@@ -58,6 +58,62 @@ begin
 end;
 ```
 
+### Reading Images from Word Documents
+
+Images embedded in the body (DrawingML `w:drawing` pictures and legacy VML `v:imagedata`) are read on load. A run that holds an image has `HasImage = True` and exposes it through `Image`; the document lists every image in document order, body paragraphs and paragraphs inside table cells included:
+
+```pascal
+uses
+  System.IOUtils,
+  Office4D.Word;
+
+var
+  Doc: IWordDocument;
+begin
+  Doc := TWordDocumentFactory.CreateDocument;
+  Doc.LoadFromFile('bugreport.docx');
+
+  for var I := 0 to Doc.ImageCount - 1 do
+  begin
+    var Image := Doc.Images[I];
+    // Image.PartName  - part in the package, e.g. 'word/media/image1.png'
+    // Image.Extension - lower case, without the dot, e.g. 'png', 'jpeg', 'emf'
+    // Image.Data      - the bytes of the part, unchanged
+    // Image.Width/Height - size in EMU (914400 per inch) from wp:extent or the VML shape style, 0 when unknown
+    TFile.WriteAllBytes(Format('image%d.%s', [I + 1, Image.Extension]), Image.Data);
+  end;
+end;
+```
+
+Every format is returned as it is stored (png, jpeg, gif, emf, wmf, ...); filtering is up to the caller. Images that cannot be read are skipped without an exception: external (linked) images, relationships of another type, unknown relationship ids and missing parts. Images in headers and footers are not read. `PartName` comes from the document, so derive file names from the index or sanitize it before using it as a path. An image added with `AddImage` is listed too, with an empty `PartName`. Saving a loaded document writes each image once again, so images survive a load and save.
+
+### Limits for Untrusted Input
+
+By default nothing limits how much a package may unpack, as before. When a document comes from an untrusted source, set read limits before loading, so a small zip bomb cannot fill the memory:
+
+```pascal
+uses
+  Office4D.Errors,
+  Office4D.Package.ReadLimits,
+  Office4D.Word;
+
+var
+  Doc: IWordDocument;
+begin
+  Doc := TWordDocumentFactory.CreateDocument;
+  // At most 20 MB per part and 100 MB in total, uncompressed. 0 means no limit.
+  Doc.ReadLimits := TPackageReadLimits.Create(20 * 1024 * 1024, 100 * 1024 * 1024);
+  try
+    Doc.LoadFromStream(UploadedStream);
+  except
+    on E: EPackageLimitExceeded do
+      RejectUpload(E.Message);
+  end;
+end;
+```
+
+`IExcelWorkbook` and `IPowerPointPresentation` have the same `ReadLimits` property. `MaxPartSize` limits every part that is read; `MaxPackageSize` limits the sum of all bytes read from one package during one load. Both are checked against the size the zip central directory declares before a part is unpacked, and again while it is decompressed, because a header can lie. Exceeding a limit raises `EPartTooLarge` or `EPackageTooLarge`, both descendants of `EPackageLimitExceeded`. `TPackageReadLimits.Unlimited` restores the default.
+
 ### Creating Word Documents
 
 ```pascal
@@ -389,6 +445,7 @@ Examples/      - Demo application
 - Hyperlinks
 - Bullet and numbered lists
 - Tables
+- Images: written with `AddImage`, read from DrawingML and VML pictures in document order
 - Headers and footers
 - Page orientation and margins
 - Metadata (author, title, dates)

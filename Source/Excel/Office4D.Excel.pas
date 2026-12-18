@@ -6,7 +6,8 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.SysUtils,
-  Office4D.Metadata;
+  Office4D.Metadata,
+  Office4D.Package.ReadLimits;
 
 type
   {$SCOPEDENUMS ON}
@@ -226,6 +227,8 @@ type
     function GetMetadata: TDocumentMetadata;
     function GetRecalculateOnLoad: Boolean;
     procedure SetRecalculateOnLoad(const Value: Boolean);
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
 
     function AddSheet(const Name: string): IExcelSheet;
     procedure RemoveSheet(Index: Integer);
@@ -243,6 +246,7 @@ type
     /// Excel then treats the file as modified and prompts to save on close, even
     /// when nothing was edited. Set to False to keep the cached values as written.
     property RecalculateOnLoad: Boolean read GetRecalculateOnLoad write SetRecalculateOnLoad;
+    property ReadLimits: TPackageReadLimits read GetReadLimits write SetReadLimits;
   end;
 
   TExcelWorkbookFactory = class

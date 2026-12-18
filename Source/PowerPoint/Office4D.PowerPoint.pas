@@ -4,7 +4,8 @@ interface
 
 uses
   System.Classes,
-  Office4D.Metadata;
+  Office4D.Metadata,
+  Office4D.Package.ReadLimits;
 
 type
   IPowerPointRun = interface
@@ -81,11 +82,14 @@ type
     function GetSlide(Index: Integer): IPowerPointSlide;
     function AddSlide: IPowerPointSlide; overload;
     function AddSlide(const Title: string): IPowerPointSlide; overload;
+    function GetReadLimits: TPackageReadLimits;
+    procedure SetReadLimits(const Value: TPackageReadLimits);
 
     property Text: string read GetText;
     property Metadata: TDocumentMetadata read GetMetadata;
     property SlideCount: Integer read GetSlideCount;
     property Slides[Index: Integer]: IPowerPointSlide read GetSlide;
+    property ReadLimits: TPackageReadLimits read GetReadLimits write SetReadLimits;
   end;
 
   TPowerPointPresentationFactory = class
