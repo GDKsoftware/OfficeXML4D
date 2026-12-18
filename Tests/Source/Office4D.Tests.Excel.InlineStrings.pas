@@ -32,6 +32,7 @@ type
     [TestCase('Plain', '<t>inline text</t>|inline text', '|')]
     [TestCase('Runs', '<r><t xml:space="preserve">Hello </t></r><r><rPr><b/></rPr><t>world</t></r>|Hello world', '|')]
     [TestCase('Escaped', '<t>A &amp; B</t>|A & B', '|')]
+    [TestCase('CharacterReferences', '<t>&#65;&#x42;&#xZZ;</t>|AB&#xZZ;', '|')]
     [TestCase('Phonetic', '<t>Tokyo</t><rPh sb="0" eb="5"><t>toukyou</t></rPh>|Tokyo', '|')]
     procedure LoadFromFile_InlineString_ReadsItsText(const InlineXml, Expected: string);
 

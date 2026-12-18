@@ -228,15 +228,15 @@ end;
 procedure TWordDocumentReader.ParseParagraph(const ParagraphXml: string;
   const HyperlinkMap: TDictionary<string, string>);
 begin
-  var Para := TWordParagraph.Create;
+  const Paragraph = TWordParagraph.Create;
+  const OwnedParagraph: IWordParagraph = Paragraph;
 
-  ApplyListStyle(Para, ParagraphXml);
-  ParseParagraphContent(Para, ParagraphXml, HyperlinkMap);
+  ApplyListStyle(Paragraph, ParagraphXml);
+  ParseParagraphContent(Paragraph, ParagraphXml, HyperlinkMap);
 
-  if Para.GetRunCount > 0 then
-    FContent.Paragraphs.Add(Para)
-  else
-    Para.Free;
+  const HasRuns = (Paragraph.GetRunCount > 0);
+  if HasRuns then
+    FContent.Paragraphs.Add(OwnedParagraph);
 end;
 
 procedure TWordDocumentReader.ApplyListStyle(const Para: TWordParagraph; const ParagraphXml: string);

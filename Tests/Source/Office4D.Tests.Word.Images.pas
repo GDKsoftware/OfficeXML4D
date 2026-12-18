@@ -26,6 +26,8 @@ type
     function TableCell(const CellXml: string): string;
     function ImageText(const Image: TWordImage): string;
     procedure LoadThreeImageDocument;
+    procedure WriteDocumentWithTextBeforeLargeImage;
+    procedure LoadWithLimits(const MaxPartSize, MaxPackageSize: Int64);
     function CountMediaParts(const Stream: TStream): Integer;
 
   public
@@ -77,12 +79,20 @@ type
 
     [Test]
     procedure AddImage_OnNewDocument_IsListedWithoutPartName;
+
+    [Test]
+    procedure LoadFromFile_ImageAboveMaxPartSize_RaisesPartTooLarge;
+
+    [Test]
+    procedure LoadFromFile_ImageAboveMaxPackageSize_RaisesPackageTooLarge;
   end;
 
 implementation
 
 uses
-  System.Zip;
+  System.Zip,
+  Office4D.Errors,
+  Office4D.Package.ReadLimits;
 
 const
   RelationshipsNs       = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -125,6 +135,11 @@ const
   ThirdWidth  = 457200;
   ThirdHeight = 228600;
   VmlStyle    = 'width:72pt;height:36pt';
+
+  LargeImageLength = 100000;
+  ImageSizeLimit   = 10000;
+  NoLimit          = 0;
+  FillCharacter    = 'A';
 
 procedure TWordImageTests.Setup;
 begin
@@ -328,6 +343,30 @@ begin
   Assert.AreEqual(FirstImageText, ImageContent);
 end;
 
+procedure TWordImageTests.LoadFromFile_ImageAboveMaxPartSize_RaisesPartTooLarge;
+begin
+  WriteDocumentWithTextBeforeLargeImage;
+
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadWithLimits(ImageSizeLimit, NoLimit);
+    end,
+    EPartTooLarge);
+end;
+
+procedure TWordImageTests.LoadFromFile_ImageAboveMaxPackageSize_RaisesPackageTooLarge;
+begin
+  WriteDocumentWithTextBeforeLargeImage;
+
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadWithLimits(NoLimit, ImageSizeLimit);
+    end,
+    EPackageTooLarge);
+end;
+
 procedure TWordImageTests.LoadThreeImageDocument;
 begin
   const Relationships = ImageRelationship(FirstRelationshipId, FirstImageTarget) +
@@ -347,6 +386,25 @@ end;
 procedure TWordImageTests.LoadBodyWithParts(const BodyXml: string; const Parts: TArray<TTestPart>);
 begin
   TTestPackage.WriteDocxWithParts(FTempFile, BodyXml, Parts);
+  FDoc.LoadFromFile(FTempFile);
+end;
+
+procedure TWordImageTests.WriteDocumentWithTextBeforeLargeImage;
+begin
+  const Relationships = ImageRelationship(FirstRelationshipId, FirstImageTarget);
+  const RelsPart      = DocumentRelsPart(Relationships);
+  const Drawing       = DrawingRun(FirstRelationshipId, FirstWidth, FirstHeight);
+  const Body          = Format(TextAroundDrawingFormat, [Drawing]);
+  const LargeImage    = StringOfChar(FillCharacter, LargeImageLength);
+  const ImagePart     = TTestPart.Create(FirstImagePartName, LargeImage);
+
+  TTestPackage.WriteDocxWithParts(FTempFile, Body, [RelsPart, ImagePart]);
+end;
+
+procedure TWordImageTests.LoadWithLimits(const MaxPartSize, MaxPackageSize: Int64);
+begin
+  const Limits = TPackageReadLimits.Create(MaxPartSize, MaxPackageSize);
+  FDoc.ReadLimits := Limits;
   FDoc.LoadFromFile(FTempFile);
 end;
 

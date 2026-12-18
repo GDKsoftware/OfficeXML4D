@@ -97,7 +97,52 @@ type
     procedure BooleanOf_Absent_ReturnsDefault;
   end;
 
+  [TestFixture]
+  TXmlUnescapeTests = class
+  public
+    [Test]
+    procedure Unescape_PredefinedEntities_ReturnsCharacters;
+
+    [Test]
+    procedure Unescape_EscapedAmpersand_DecodesOnce;
+
+    [Test]
+    [TestCase('Decimal', 'caf&#233;')]
+    [TestCase('DecimalLeadingZeros', 'caf&#00233;')]
+    [TestCase('HexadecimalUpper', 'caf&#xE9;')]
+    [TestCase('HexadecimalLower', 'caf&#xe9;')]
+    procedure Unescape_CharacterReference_ReturnsCharacter(const Value: string);
+
+    [Test]
+    [TestCase('DecimalAboveFFFF', '&#128512;')]
+    [TestCase('HexadecimalAboveFFFF', '&#x1F600;')]
+    procedure Unescape_SupplementaryPlaneReference_ReturnsSurrogatePair(const Value: string);
+
+    [Test]
+    [TestCase('NoDigits', 'a&#;b')]
+    [TestCase('NoHexadecimalDigits', 'a&#x;b')]
+    [TestCase('NotHexadecimal', 'a&#xZZ;b')]
+    [TestCase('NotDecimal', 'a&#12a;b')]
+    [TestCase('UppercaseMarker', 'a&#X41;b')]
+    [TestCase('Null', 'a&#0;b')]
+    [TestCase('ControlCharacter', 'a&#x1;b')]
+    [TestCase('LoneSurrogate', 'a&#xD800;b')]
+    [TestCase('NotACharacter', 'a&#xFFFE;b')]
+    [TestCase('AboveUnicode', 'a&#x110000;b')]
+    [TestCase('Overflow', 'a&#99999999999999999999;b')]
+    [TestCase('Unterminated', 'a&#233 b')]
+    [TestCase('UnknownEntity', 'a&nbsp;b')]
+    [TestCase('BareAmpersand', 'a & b')]
+    [TestCase('AmpersandAtEnd', 'a&')]
+    procedure Unescape_InvalidReference_KeepsItAsWritten(const Value: string);
+  end;
+
 implementation
+
+const
+  LatinSmallEWithAcute = #$00E9;
+  GrinningFace         = #$D83D#$DE00;
+  Cafe                 = 'caf' + LatinSmallEWithAcute;
 
 { TXmlFindElementsTests }
 
@@ -271,6 +316,41 @@ begin
   const Actual = TXml.BooleanOf(Value, Default);
 
   Assert.AreEqual(Expected, Actual);
+end;
+
+procedure TXmlUnescapeTests.Unescape_PredefinedEntities_ReturnsCharacters;
+begin
+  const Actual = TXml.Unescape('&lt;&gt;&quot;&apos;&amp;');
+
+  Assert.AreEqual('<>"''&', Actual);
+end;
+
+procedure TXmlUnescapeTests.Unescape_EscapedAmpersand_DecodesOnce;
+begin
+  const Actual = TXml.Unescape('&amp;lt; &amp;#233;');
+
+  Assert.AreEqual('&lt; &#233;', Actual);
+end;
+
+procedure TXmlUnescapeTests.Unescape_CharacterReference_ReturnsCharacter(const Value: string);
+begin
+  const Actual = TXml.Unescape(Value);
+
+  Assert.AreEqual(Cafe, Actual);
+end;
+
+procedure TXmlUnescapeTests.Unescape_SupplementaryPlaneReference_ReturnsSurrogatePair(const Value: string);
+begin
+  const Actual = TXml.Unescape(Value);
+
+  Assert.AreEqual(GrinningFace, Actual);
+end;
+
+procedure TXmlUnescapeTests.Unescape_InvalidReference_KeepsItAsWritten(const Value: string);
+begin
+  const Actual = TXml.Unescape(Value);
+
+  Assert.AreEqual(Value, Actual);
 end;
 
 initialization
