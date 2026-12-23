@@ -66,7 +66,8 @@ uses
   Office4D.Tests.Excel.InlineStrings in 'Office4D.Tests.Excel.InlineStrings.pas',
   Office4D.Tests.Excel.XmlShape in 'Office4D.Tests.Excel.XmlShape.pas',
   Office4D.Tests.Word.XmlShape in 'Office4D.Tests.Word.XmlShape.pas',
-  Office4D.Tests.PowerPoint.XmlShape in 'Office4D.Tests.PowerPoint.XmlShape.pas';
+  Office4D.Tests.PowerPoint.XmlShape in 'Office4D.Tests.PowerPoint.XmlShape.pas',
+  Office4D.Tests.InputLimits in 'Office4D.Tests.InputLimits.pas';
 
 var
   Runner: ITestRunner;

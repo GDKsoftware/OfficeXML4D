@@ -29,15 +29,14 @@ type
     procedure ReadMetadata;
 
     procedure ParseDocumentXml(const XmlContent: string; const HyperlinkMap: TDictionary<string, string>);
-    procedure ParseParagraphs(const Xml: string; const HyperlinkMap: TDictionary<string, string>);
+    procedure ParseParagraphs(const Xml: string; const HyperlinkMap: TDictionary<string, string>; const Depth: Integer);
     procedure ParseParagraph(const ParagraphXml: string; const HyperlinkMap: TDictionary<string, string>);
     procedure ParseParagraphContent(const Para: TWordParagraph; const ParagraphXml: string;
       const HyperlinkMap: TDictionary<string, string>);
     procedure ParseHyperlink(const Para: TWordParagraph; const Hyperlink: TXmlElement;
       const HyperlinkMap: TDictionary<string, string>);
     procedure ParseRun(const Para: TWordParagraph; const RunXml, Hyperlink: string);
-    function FindPictures(const RunXml: string): TArray<TXmlElement>;
-    function TryGetPictureAt(const Pictures: TArray<TXmlElement>; const Position: Integer; out Picture: TXmlElement): Boolean;
+    function FindPictures(const RunXml: string): TDictionary<Integer, TXmlElement>;
     procedure ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);
     procedure ParsePicture(const Para: TWordParagraph; const Picture: TXmlElement);
     procedure ParseDrawing(const Para: TWordParagraph; const DrawingXml: string);
@@ -63,6 +62,7 @@ implementation
 
 uses
   System.SysUtils,
+  Office4D.Errors,
   Office4D.Metadata,
   Office4D.Types,
   Office4D.Word.PageNumber;
@@ -116,6 +116,10 @@ const
   EmuPerCentimeter       = 360000;
   EmuPerMillimeter       = 36000;
   EmuPerPixel            = 9525;
+
+  OutermostDepth = 1;
+
+  ParagraphsTooDeepMessage = 'Paragraphs are nested more than %d levels deep';
 
   TextElementPattern = '<w:t(?:\s[^>]*)?>([^<]*)</w:t>';
 
@@ -202,12 +206,25 @@ procedure TWordDocumentReader.ParseDocumentXml(const XmlContent: string;
 begin
   FContent.Paragraphs.Clear;
 
-  ParseParagraphs(TXml.ReduceAlternateContent(XmlContent), HyperlinkMap);
+  const MaxNestingDepth = FPackage.ReadLimits.GetNestingDepthLimit;
+  const DocumentXml     = TXml.ReduceAlternateContent(XmlContent, MaxNestingDepth);
+  ParseParagraphs(DocumentXml, HyperlinkMap, OutermostDepth);
 end;
 
-procedure TWordDocumentReader.ParseParagraphs(const Xml: string; const HyperlinkMap: TDictionary<string, string>);
+procedure TWordDocumentReader.ParseParagraphs(const Xml: string; const HyperlinkMap: TDictionary<string, string>;
+                                              const Depth: Integer);
 begin
-  for var Element in TXml.FindElements(Xml, ElementParagraph) do
+  const Paragraphs = TXml.FindElements(Xml, ElementParagraph);
+  const HasParagraphs = (Length(Paragraphs) > 0);
+  if not HasParagraphs then
+    Exit;
+
+  const MaxNestingDepth = FPackage.ReadLimits.GetNestingDepthLimit;
+  const IsTooDeep = (Depth > MaxNestingDepth);
+  if IsTooDeep then
+    raise ENestingTooDeep.CreateFmt(ParagraphsTooDeepMessage, [MaxNestingDepth]);
+
+  for var Element in Paragraphs do
   begin
     var ParagraphXml := Element.Inner;
     var NestedParagraphs := TXml.FindElements(ParagraphXml, ElementParagraph);
@@ -217,7 +234,7 @@ begin
       // A paragraph nested in a shape's text box is a paragraph in its own
       // right. It is read first, and removing it here keeps the runs that
       // follow the shape inside the hosting paragraph.
-      ParseParagraphs(ParagraphXml, HyperlinkMap);
+      ParseParagraphs(ParagraphXml, HyperlinkMap, Depth + 1);
       ParagraphXml := TXml.RemoveElements(ParagraphXml, NestedParagraphs);
     end;
 
@@ -294,39 +311,33 @@ end;
 
 procedure TWordDocumentReader.ParseRun(const Para: TWordParagraph; const RunXml, Hyperlink: string);
 begin
-  const Pictures = FindPictures(RunXml);
-
-  for var Match in TRegEx.Matches(RunXml, RunContentPattern, [roIgnoreCase]) do
-  begin
-    var Picture: TXmlElement;
-    if TryGetPictureAt(Pictures, Match.Index, Picture) then
-      ParsePicture(Para, Picture)
-    else
-      ParseRunText(Para, Match, Hyperlink);
+  const PicturesByStart = FindPictures(RunXml);
+  try
+    for var Match in TRegEx.Matches(RunXml, RunContentPattern, [roIgnoreCase]) do
+    begin
+      var Picture: TXmlElement;
+      if PicturesByStart.TryGetValue(Match.Index, Picture) then
+        ParsePicture(Para, Picture)
+      else
+        ParseRunText(Para, Match, Hyperlink);
+    end;
+  finally
+    PicturesByStart.Free;
   end;
 end;
 
-function TWordDocumentReader.FindPictures(const RunXml: string): TArray<TXmlElement>;
+// The pictures of a run by the position their element starts at. The caller
+// frees the result.
+function TWordDocumentReader.FindPictures(const RunXml: string): TDictionary<Integer, TXmlElement>;
 begin
   const Drawings    = TXml.FindElements(RunXml, ElementDrawing);
   const VmlPictures = TXml.FindElements(RunXml, ElementPicture);
-  Result := Drawings + VmlPictures;
-end;
 
-function TWordDocumentReader.TryGetPictureAt(const Pictures: TArray<TXmlElement>; const Position: Integer;
-                                             out Picture: TXmlElement): Boolean;
-begin
-  for var Candidate in Pictures do
+  Result := TDictionary<Integer, TXmlElement>.Create;
+  for var Picture in Drawings + VmlPictures do
   begin
-    const StartsAtPosition = (Candidate.StartPos = Position);
-    if StartsAtPosition then
-    begin
-      Picture := Candidate;
-      Exit(True);
-    end;
+    Result.AddOrSetValue(Picture.StartPos, Picture);
   end;
-
-  Result := False;
 end;
 
 procedure TWordDocumentReader.ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);

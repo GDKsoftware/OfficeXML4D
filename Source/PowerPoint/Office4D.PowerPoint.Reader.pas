@@ -118,7 +118,8 @@ begin
   // A slide states shapes it cannot render everywhere twice, once per
   // mc:AlternateContent branch. Only the branch a consumer should read is kept,
   // so the shapes below are the shapes of the slide, each of them once.
-  const SlideXml = TXml.ReduceAlternateContent(Xml);
+  const MaxNestingDepth = FPackage.ReadLimits.GetNestingDepthLimit;
+  const SlideXml = TXml.ReduceAlternateContent(Xml, MaxNestingDepth);
 
   for var Shape in TXml.FindElements(SlideXml, ElementShape) do
   begin

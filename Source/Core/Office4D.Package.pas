@@ -6,6 +6,7 @@ uses
   System.Classes,
   System.SysUtils,
   System.Zip,
+  System.Generics.Collections,
   Office4D.Package.ReadLimits;
 
 type
@@ -19,7 +20,13 @@ type
     FReadLimits: TPackageReadLimits;
     FBytesRead: Int64;
 
+    // Entry index by part name as GetPartKey spells it. The first entry of a
+    // name wins, as it did when every lookup walked the entries in order.
+    FPartIndexes: TDictionary<string, Integer>;
+
     function NormalizePath(const PartName: string): string;
+    function GetPartKey(const PartName: string): string;
+    procedure IndexParts;
     procedure GuardOpen;
     function TryGetPartIndex(const PartName: string; out PartIndex: Integer): Boolean;
     function ReadPart(const PartIndex: Integer): TBytes;
@@ -39,6 +46,13 @@ type
     function GetPartStream(const PartName: string): TStream;
     function GetPartContent(const PartName: string): string;
 
+    /// <summary>
+    /// Counts text a reader derives from the package instead of reading it,
+    /// such as the formula of every cell of a shared formula, toward
+    /// MaxPackageSize, as if the package had spelled it out.
+    /// </summary>
+    procedure CountDerivedContent(const ContentSize: Int64);
+
     property FileName: string read FFileName;
     property IsOpen: Boolean read FIsOpen;
     property ReadLimits: TPackageReadLimits read FReadLimits write FReadLimits;
@@ -55,6 +69,7 @@ const
   PartNotFoundMessage    = 'Part not found in package: %s';
   PartTooLargeMessage    = 'Part %s exceeds the maximum part size of %d bytes';
   PackageTooLargeMessage = 'Reading part %s exceeds the maximum package size of %d bytes';
+  DerivedTooLargeMessage = 'Content derived from the package exceeds the maximum package size of %d bytes';
 
 { TOXMLPackage }
 
@@ -65,17 +80,38 @@ begin
   FZipFile := nil;
   FStream := nil;
   FOwnsStream := False;
+  FPartIndexes := TDictionary<string, Integer>.Create;
 end;
 
 destructor TOXMLPackage.Destroy;
 begin
   Close;
+  FPartIndexes.Free;
   inherited;
 end;
 
 function TOXMLPackage.NormalizePath(const PartName: string): string;
 begin
   Result := StringReplace(PartName, '\', '/', [rfReplaceAll]);
+end;
+
+function TOXMLPackage.GetPartKey(const PartName: string): string;
+begin
+  const NormalizedName = NormalizePath(PartName);
+  Result := LowerCase(NormalizedName);
+end;
+
+procedure TOXMLPackage.IndexParts;
+begin
+  FPartIndexes.Clear;
+
+  const EntryNames = FZipFile.FileNames;
+  for var Index := 0 to High(EntryNames) do
+  begin
+    const PartKey = GetPartKey(EntryNames[Index]);
+    if not FPartIndexes.ContainsKey(PartKey) then
+      FPartIndexes.Add(PartKey, Index);
+  end;
 end;
 
 procedure TOXMLPackage.Open(const FileName: string);
@@ -96,6 +132,7 @@ begin
     end;
   end;
 
+  IndexParts;
   FFileName := FileName;
   FIsOpen := True;
 end;
@@ -115,6 +152,7 @@ begin
     end;
   end;
 
+  IndexParts;
   FFileName := '';
   FStream := Stream;
   FOwnsStream := False;
@@ -129,6 +167,7 @@ begin
       FZipFile.Close;
     FreeAndNil(FZipFile);
   end;
+  FPartIndexes.Clear;
   FFileName := '';
   FStream := nil;
   FOwnsStream := False;
@@ -170,20 +209,8 @@ end;
 
 function TOXMLPackage.TryGetPartIndex(const PartName: string; out PartIndex: Integer): Boolean;
 begin
-  const NormalizedName = NormalizePath(PartName);
-
-  for var Index := 0 to FZipFile.FileCount - 1 do
-  begin
-    const EntryName = NormalizePath(FZipFile.FileNames[Index]);
-    const IsMatch   = SameText(EntryName, NormalizedName);
-    if IsMatch then
-    begin
-      PartIndex := Index;
-      Exit(True);
-    end;
-  end;
-
-  Result := False;
+  const PartKey = GetPartKey(PartName);
+  Result := FPartIndexes.TryGetValue(PartKey, PartIndex);
 end;
 
 function TOXMLPackage.ReadPart(const PartIndex: Integer): TBytes;
@@ -200,7 +227,7 @@ end;
 
 function TOXMLPackage.ReadPartWithinLimits(const PartIndex: Integer): TBytes;
 begin
-  const PartName = FZipFile.FileNames[PartIndex];
+  const PartName = FZipFile.FileName[PartIndex];
   CheckDeclaredSize(PartIndex, PartName);
 
   var Decompressed: TStream;
@@ -256,6 +283,19 @@ begin
   const IsPackageAllowed = FReadLimits.IsPackageSizeAllowed(PackageSize);
   if not IsPackageAllowed then
     raise EPackageTooLarge.CreateFmt(PackageTooLargeMessage, [PartName, FReadLimits.MaxPackageSize]);
+end;
+
+procedure TOXMLPackage.CountDerivedContent(const ContentSize: Int64);
+begin
+  if FReadLimits.IsUnlimited then
+    Exit;
+
+  const PackageSize      = FBytesRead + ContentSize;
+  const IsPackageAllowed = FReadLimits.IsPackageSizeAllowed(PackageSize);
+  if not IsPackageAllowed then
+    raise EPackageTooLarge.CreateFmt(DerivedTooLargeMessage, [FReadLimits.MaxPackageSize]);
+
+  FBytesRead := PackageSize;
 end;
 
 function TOXMLPackage.GetPartContent(const PartName: string): string;

@@ -15,6 +15,7 @@ type
   EPackageLimitExceeded = class(EPackageException);
   EPartTooLarge = class(EPackageLimitExceeded);
   EPackageTooLarge = class(EPackageLimitExceeded);
+  ENestingTooDeep = class(EPackageLimitExceeded);
 
   EWordDocumentException = class(EOfficeDocumentException);
   EExcelWorkbookException = class(EOfficeDocumentException);

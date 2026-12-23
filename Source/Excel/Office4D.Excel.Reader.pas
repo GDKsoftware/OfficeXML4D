@@ -42,6 +42,7 @@ type
 
   private
     FContent: TExcelWorkbookContent;
+    FPackage: TOXMLPackage;
     FSheetRelationshipIds: TList<string>;
     FSharedStrings: TList<string>;
     FStyleBold: TList<Boolean>;
@@ -72,6 +73,9 @@ type
     function RichTextOf(const RichTextXml, Prefix: string): string;
     function InlineStringOf(const CellXml, Prefix: string): string;
     procedure ParseStyles(const Xml: string);
+    function IsDateFormatCode(const FormatCode: string): Boolean;
+    function GetFirstFormatSection(const FormatCode: string): string;
+    function RemoveDelimitedText(const Text: string; const OpeningDelimiter, ClosingDelimiter: Char): string;
     function ElementsIn(const Xml, ContainerName, ElementName: string): TArray<TXmlElement>;
     function ChildAttribute(const Xml, ElementName, AttributeName: string): string;
     function IsFontFlagSet(const FontXml, ElementName: string): Boolean;
@@ -126,6 +130,17 @@ uses
 
 const
   InlineStringCellType = 'inlineStr';
+
+  GeneralFormatCode   = 'General';
+  SectionSeparator    = ';';
+  LiteralDelimiter    = '"';
+  TagOpeningDelimiter = '[';
+  TagClosingDelimiter = ']';
+  NoDelimiter         = #0;
+  MeridiemPlaceholder = 'AM/PM';
+  DateFormatLetters: array[0..7] of Char = ('y', 'd', 'h', 's', 'Y', 'D', 'H', 'S');
+
+  FirstColumnNumber = 1;
 
   // Default OOXML indexed colour palette (indices 0-63). Indices 0-7 are redundant
   // copies of 8-15. Only non-zero colours are listed; everything else maps to 0.
@@ -292,32 +307,6 @@ procedure TExcelWorkbookReader.ParseStyles(const Xml: string);
     else
       Result := '';
     end;
-  end;
-
-  // Heuristic used to classify a custom (non-built-in) format code, e.g.
-  // "yyyy-mm-dd" or "dd/mm/yyyy hh:mm". Quoted literal text and bracketed
-  // sections (colour tags like [Red], locale tags like [$-409], or
-  // conditional tags like [>=100]) are stripped first so that literal
-  // text or non-date bracket tags can't be mistaken for date components.
-  // What remains is checked for the date/time placeholder letters
-  // (y, d, h, s, and AM/PM); if any are present the format is a date.
-  // "m" is deliberately excluded on its own, since standalone "m" is
-  // ambiguous with numeric formats, and a month-only format with no
-  // year/day/time component is vanishingly rare in practice.
-  function IsDateFormatCode(const FormatCode: string): Boolean;
-  var
-    Cleaned: string;
-  begin
-    if (FormatCode = '') or SameText(FormatCode, 'General') then
-      Exit(False);
-
-    // Only the first section (before an unescaped ';') applies to
-    // positive values, which is what a date serial number is.
-    Cleaned := TRegEx.Match(FormatCode, '^((?:[^;"\[]|"[^"]*"|\[[^\]]*\])*)').Groups[1].Value;
-    Cleaned := TRegEx.Replace(Cleaned, '"[^"]*"', '', [roIgnoreCase]);
-    Cleaned := TRegEx.Replace(Cleaned, '\[[^\]]*\]', '', [roIgnoreCase]);
-
-    Result := TRegEx.IsMatch(Cleaned, '[ydhsYDHS]') or (Pos('AM/PM', UpperCase(Cleaned)) > 0);
   end;
 
 begin
@@ -567,6 +556,94 @@ begin
   end;
 end;
 
+// Heuristic used to classify a custom (non-built-in) format code, e.g.
+// "yyyy-mm-dd" or "dd/mm/yyyy hh:mm". Quoted literal text and bracketed
+// sections (colour tags like [Red], locale tags like [$-409], or
+// conditional tags like [>=100]) are stripped first so that literal
+// text or non-date bracket tags can't be mistaken for date components.
+// What remains is checked for the date/time placeholder letters
+// (y, d, h, s, and AM/PM); if any are present the format is a date.
+// "m" is deliberately excluded on its own, since standalone "m" is
+// ambiguous with numeric formats, and a month-only format with no
+// year/day/time component is vanishingly rare in practice.
+function TExcelWorkbookReader.IsDateFormatCode(const FormatCode: string): Boolean;
+begin
+  if (FormatCode = '') or SameText(FormatCode, GeneralFormatCode) then
+    Exit(False);
+
+  const FirstSection    = GetFirstFormatSection(FormatCode);
+  const WithoutLiterals = RemoveDelimitedText(FirstSection, LiteralDelimiter, LiteralDelimiter);
+  const Placeholders    = RemoveDelimitedText(WithoutLiterals, TagOpeningDelimiter, TagClosingDelimiter);
+
+  const HasDateLetter = (Placeholders.IndexOfAny(DateFormatLetters) >= 0);
+  const HasMeridiem   = UpperCase(Placeholders).Contains(MeridiemPlaceholder);
+  Result := (HasDateLetter or HasMeridiem);
+end;
+
+// Only the first section (before a ';' outside a literal or a tag) applies to
+// positive values, which is what a date serial number is. A literal or tag
+// that is never closed ends the section as well.
+function TExcelWorkbookReader.GetFirstFormatSection(const FormatCode: string): string;
+begin
+  var Index := 1;
+  while Index <= Length(FormatCode) do
+  begin
+    const Current = FormatCode[Index];
+    const IsSectionEnd = (Current = SectionSeparator);
+    if IsSectionEnd then
+      Break;
+
+    var ClosingDelimiter := NoDelimiter;
+    if Current = LiteralDelimiter then
+      ClosingDelimiter := LiteralDelimiter
+    else if Current = TagOpeningDelimiter then
+      ClosingDelimiter := TagClosingDelimiter;
+
+    const IsPlainCharacter = (ClosingDelimiter = NoDelimiter);
+    if IsPlainCharacter then
+    begin
+      Inc(Index);
+      Continue;
+    end;
+
+    const ClosingIndex   = Pos(ClosingDelimiter, FormatCode, Index + 1);
+    const IsUnterminated = (ClosingIndex = 0);
+    if IsUnterminated then
+      Break;
+
+    Index := ClosingIndex + 1;
+  end;
+
+  Result := Copy(FormatCode, 1, Index - 1);
+end;
+
+// Text without every stretch from an OpeningDelimiter up to and including the
+// next ClosingDelimiter. An opening delimiter that is never closed stays.
+function TExcelWorkbookReader.RemoveDelimitedText(const Text: string; const OpeningDelimiter, ClosingDelimiter: Char): string;
+begin
+  const Builder = TStringBuilder.Create(Length(Text));
+  try
+    var KeptFrom := 1;
+    var OpeningIndex := Pos(OpeningDelimiter, Text);
+    while OpeningIndex > 0 do
+    begin
+      const ClosingIndex   = Pos(ClosingDelimiter, Text, OpeningIndex + 1);
+      const IsUnterminated = (ClosingIndex = 0);
+      if IsUnterminated then
+        Break;
+
+      Builder.Append(Text, KeptFrom - 1, OpeningIndex - KeptFrom);
+      KeptFrom     := ClosingIndex + 1;
+      OpeningIndex := Pos(OpeningDelimiter, Text, KeptFrom);
+    end;
+
+    Builder.Append(Text, KeptFrom - 1, Length(Text) - KeptFrom + 1);
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
 // The ElementName children of the first ContainerName element. Scoping to the
 // container keeps, for example, the fonts of differential formats (dxfs) out of
 // the font table that cell formats index into.
@@ -669,54 +746,62 @@ end;
 function TExcelWorkbookReader.AdjustFormulaRefs(const Formula: string; const RowDelta, ColDelta: Integer): string;
 // Adjusts relative cell references in a formula by the given row and column
 // deltas. Absolute references ($A$1) are left unchanged. Used when expanding shared formulas.
-var
-  Adjusted: string;
+// A formula in which nothing moves is returned as it is, so its cells share one text.
 begin
   if (RowDelta = 0) and (ColDelta = 0) then
     Exit(Formula);
 
-  Adjusted := Formula;
-  // Match cell references of the form [SheetName!][$]ColLetters[$]RowNumber.
-  // We handle relative row (no $ before row number) and relative column (no $ before col letters).
-  // Pattern: optionally anchored sheet prefix, then optional $, column letters, optional $, row digits.
-  const RefPattern = '(?<![A-Z$])(\$?[A-Z]+)(\$?\d+)';
-  var Matches := TRegEx.Matches(Formula, RefPattern, [roIgnoreCase]);
-  var OffsetAdjust := 0;
-  for var M in Matches do
-  begin
-    const ColPart = M.Groups[1].Value;  // e.g. 'A' or '$A'
-    const RowPart = M.Groups[2].Value;  // e.g. '1' or '$1'
-    const ColAbs = ColPart.StartsWith('$');
-    const RowAbs = RowPart.StartsWith('$');
-
-    var NewColPart := ColPart;
-    var NewRowPart := RowPart;
-
-    if (not RowAbs) and (RowDelta <> 0) then
+  const Adjusted = TStringBuilder.Create;
+  try
+    var CopiedUntil := 1;
+    // Match cell references of the form [SheetName!][$]ColLetters[$]RowNumber.
+    // We handle relative row (no $ before row number) and relative column (no $ before col letters).
+    // Pattern: optionally anchored sheet prefix, then optional $, column letters, optional $, row digits.
+    const RefPattern = '(?<![A-Z$])(\$?[A-Z]+)(\$?\d+)';
+    const Matches = TRegEx.Matches(Formula, RefPattern, [roIgnoreCase]);
+    for var M in Matches do
     begin
-      const OldRow = StrToIntDef(RowPart, 0);
-      if OldRow > 0 then
-        NewRowPart := IntToStr(OldRow + RowDelta);
+      const ColPart = M.Groups[1].Value;  // e.g. 'A' or '$A'
+      const RowPart = M.Groups[2].Value;  // e.g. '1' or '$1'
+      const ColAbs = ColPart.StartsWith('$');
+      const RowAbs = RowPart.StartsWith('$');
+
+      var NewColPart := ColPart;
+      var NewRowPart := RowPart;
+
+      if (not RowAbs) and (RowDelta <> 0) then
+      begin
+        const OldRow = StrToIntDef(RowPart, 0);
+        if OldRow > 0 then
+          NewRowPart := IntToStr(OldRow + RowDelta);
+      end;
+
+      if (not ColAbs) and (ColDelta <> 0) then
+      begin
+        var ColNum := TExcelSheet.ColumnLetterToNumber(ColPart);
+        Inc(ColNum, ColDelta);
+        NewColPart := TExcelSheet.ColumnNumberToLetters(ColNum);
+      end;
+
+      if (NewColPart <> ColPart) or (NewRowPart <> RowPart) then
+      begin
+        // TMatch.Index is 1-based (Delphi string convention), TStringBuilder.Append 0-based.
+        Adjusted.Append(Formula, CopiedUntil - 1, M.Index - CopiedUntil);
+        Adjusted.Append(NewColPart);
+        Adjusted.Append(NewRowPart);
+        CopiedUntil := M.Index + M.Length;
+      end;
     end;
 
-    if (not ColAbs) and (ColDelta <> 0) then
-    begin
-      var ColNum := TExcelSheet.ColumnLetterToNumber(ColPart);
-      Inc(ColNum, ColDelta);
-      NewColPart := TExcelSheet.ColumnNumberToLetters(ColNum);
-    end;
+    const IsUnchanged = (CopiedUntil = 1);
+    if IsUnchanged then
+      Exit(Formula);
 
-    if (NewColPart <> ColPart) or (NewRowPart <> RowPart) then
-    begin
-      const OldRef = ColPart + RowPart;
-      const NewRef = NewColPart + NewRowPart;
-      const Pos = M.Index + OffsetAdjust;  // TMatch.Index is 1-based (Delphi string convention)
-      Delete(Adjusted, Pos, Length(OldRef));
-      Insert(NewRef, Adjusted, Pos);
-      Inc(OffsetAdjust, Length(NewRef) - Length(OldRef));
-    end;
+    Adjusted.Append(Formula, CopiedUntil - 1, Length(Formula) - CopiedUntil + 1);
+    Result := Adjusted.ToString;
+  finally
+    Adjusted.Free;
   end;
-  Result := Adjusted;
 end;
 
 procedure TExcelWorkbookReader.ParseComments(const Sheet: TExcelSheet; const Xml: string);
@@ -828,13 +913,11 @@ begin
     if not HasCustomWidth then
       Continue;
 
-    const FirstColumn = StrToIntDef(Column.Attribute('min'), 0);
-    const LastColumn = StrToIntDef(Column.Attribute('max'), 0);
-    for var ColumnNumber := FirstColumn to LastColumn do
-    begin
-      const ColumnLetters = TExcelSheet.ColumnNumberToLetters(ColumnNumber);
-      Sheet.SetColumnWidth(ColumnLetters, Width);
-    end;
+    // A worksheet has no columns outside 1 to MaxColumnCount, so a range that
+    // reaches beyond them is cut back to the columns that exist.
+    const FirstColumn = Max(StrToIntDef(Column.Attribute('min'), 0), FirstColumnNumber);
+    const LastColumn  = Min(StrToIntDef(Column.Attribute('max'), 0), TExcelSheet.MaxColumnCount);
+    Sheet.SetColumnRangeWidth(FirstColumn, LastColumn, Width);
   end;
 end;
 
@@ -980,7 +1063,10 @@ begin
   var Formula := CellXml.Formula;
   const IsSharedFormulaDependent = (Formula.IsEmpty and (CellXml.SharedFormulaIndex >= 0));
   if IsSharedFormulaDependent then
+  begin
     Formula := ResolveSharedFormula(CellXml, SharedFormulas);
+    FPackage.CountDerivedContent(Length(Formula));
+  end;
 
   Result := nil;
 
@@ -1151,6 +1237,7 @@ end;
 
 procedure TExcelWorkbookReader.Read(const Package: TOXMLPackage);
 begin
+  FPackage := Package;
   ReadMetadata(Package);
 
   if Package.PartExists(PartSharedStrings) then

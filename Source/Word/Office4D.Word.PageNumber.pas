@@ -21,19 +21,20 @@ type
       TextEndXml             = '</w:t></w:r>';
       PageNumberFieldXml     = '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
       PageCountFieldXml      = '<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>1</w:t></w:r></w:fldSimple>';
-      TextGroup              = 1;
       TokenPatternFormat     = '%s|%s';
-      PiecePatternFormat     = '%s([^<]*)%s|%s|%s';
-      ParagraphPatternFormat = '%s(?:%s)+%s';
+      ElementStart           = '<';
 
     class function BuildTextXml(const Text: string): string; static;
     class function BuildFieldXml(const Token: string): string; static;
     class function CreateTokenPattern: string; static;
 
-    class function CreatePiecePattern: string; static;
-    class function CreateParagraphPattern: string; static;
-    class function ReadFormat(const ParagraphXml: string): string; static;
-    class function ReadPiece(const Piece: TMatch): string; static;
+    class function TryReadParagraph(const Content: string; const ParagraphStart: Integer; out ParagraphEnd: Integer;
+                                    out PageNumberFormat: string; out HasField: Boolean): Boolean; static;
+    class function TryReadPiece(const Content: string; const PieceStart: Integer; out PieceEnd: Integer;
+                                out PieceFormat: string; out IsField: Boolean): Boolean; static;
+    class function TryReadText(const Content: string; const PieceStart: Integer; out PieceEnd: Integer;
+                               out Text: string): Boolean; static;
+    class function IsAt(const Content, Fragment: string; const Position: Integer): Boolean; static;
 
   public
     /// <summary>
@@ -112,73 +113,116 @@ begin
   PageNumberFormat := '';
   RemainingContent := Content;
 
-  const ParagraphPattern = CreateParagraphPattern;
-  const Paragraph        = TRegEx.Match(Content, ParagraphPattern);
-  Result := Paragraph.Success;
+  var ParagraphStart := Pos(ParagraphStartXml, Content);
+  while ParagraphStart > 0 do
+  begin
+    var ParagraphEnd: Integer;
+    var HasField: Boolean;
+    var ReadFormat: string;
+    if TryReadParagraph(Content, ParagraphStart, ParagraphEnd, ReadFormat, HasField) then
+    begin
+      // Without a field it is an ordinary right-aligned line.
+      Result := HasField;
+      if Result then
+      begin
+        PageNumberFormat := ReadFormat;
+        RemainingContent := Content.Remove(ParagraphStart - 1, ParagraphEnd - ParagraphStart);
+      end;
+      Exit;
+    end;
+
+    ParagraphStart := Pos(ParagraphStartXml, Content, ParagraphStart + 1);
+  end;
+
+  Result := False;
+end;
+
+// Reads the paragraph that opens at ParagraphStart: one or more pieces and then
+// the end of the paragraph. ParagraphEnd is the position right after it.
+class function TWordPageNumberParagraph.TryReadParagraph(const Content: string; const ParagraphStart: Integer;
+                                                         out ParagraphEnd: Integer; out PageNumberFormat: string;
+                                                         out HasField: Boolean): Boolean;
+begin
+  ParagraphEnd     := 0;
+  PageNumberFormat := '';
+  HasField         := False;
+
+  const FormatBuilder = TStringBuilder.Create;
+  try
+    var Cursor := ParagraphStart + Length(ParagraphStartXml);
+    var PieceCount := 0;
+    var PieceEnd: Integer;
+    var PieceFormat: string;
+    var IsField: Boolean;
+    while TryReadPiece(Content, Cursor, PieceEnd, PieceFormat, IsField) do
+    begin
+      FormatBuilder.Append(PieceFormat);
+      HasField := (HasField or IsField);
+      Cursor   := PieceEnd;
+      Inc(PieceCount);
+    end;
+
+    const HasPieces = (PieceCount > 0);
+    Result := (HasPieces and IsAt(Content, ParagraphEndXml, Cursor));
+    if Result then
+    begin
+      ParagraphEnd     := Cursor + Length(ParagraphEndXml);
+      PageNumberFormat := FormatBuilder.ToString;
+    end;
+  finally
+    FormatBuilder.Free;
+  end;
+end;
+
+class function TWordPageNumberParagraph.TryReadPiece(const Content: string; const PieceStart: Integer; out PieceEnd: Integer;
+                                                     out PieceFormat: string; out IsField: Boolean): Boolean;
+begin
+  PieceEnd    := 0;
+  PieceFormat := '';
+  IsField     := True;
+
+  if IsAt(Content, PageNumberFieldXml, PieceStart) then
+  begin
+    PieceEnd    := PieceStart + Length(PageNumberFieldXml);
+    PieceFormat := PageNumberToken;
+    Exit(True);
+  end;
+
+  if IsAt(Content, PageCountFieldXml, PieceStart) then
+  begin
+    PieceEnd    := PieceStart + Length(PageCountFieldXml);
+    PieceFormat := PageCountToken;
+    Exit(True);
+  end;
+
+  IsField := False;
+  Result  := TryReadText(Content, PieceStart, PieceEnd, PieceFormat);
+end;
+
+class function TWordPageNumberParagraph.TryReadText(const Content: string; const PieceStart: Integer; out PieceEnd: Integer;
+                                                    out Text: string): Boolean;
+begin
+  PieceEnd := 0;
+  Text     := '';
+
+  if not IsAt(Content, TextStartXml, PieceStart) then
+    Exit(False);
+
+  const TextStart = PieceStart + Length(TextStartXml);
+  const TextEnd   = Pos(ElementStart, Content, TextStart);
+  Result := ((TextEnd > 0) and IsAt(Content, TextEndXml, TextEnd));
   if not Result then
     Exit;
 
-  // Without a field it is an ordinary right-aligned line.
-  const HasField = (Paragraph.Value.Contains(PageNumberFieldXml) or
-                    Paragraph.Value.Contains(PageCountFieldXml));
-  Result := HasField;
-  if not Result then
-    Exit;
-
-  PageNumberFormat := ReadFormat(Paragraph.Value);
-  RemainingContent := Content.Remove(Paragraph.Index - 1, Paragraph.Length);
+  const EscapedText = Copy(Content, TextStart, TextEnd - TextStart);
+  Text     := TXml.Unescape(EscapedText);
+  PieceEnd := TextEnd + Length(TextEndXml);
 end;
 
-class function TWordPageNumberParagraph.CreateParagraphPattern: string;
+class function TWordPageNumberParagraph.IsAt(const Content, Fragment: string; const Position: Integer): Boolean;
 begin
-  const StartPattern = TRegEx.Escape(ParagraphStartXml);
-  const PiecePattern = CreatePiecePattern;
-  const EndPattern   = TRegEx.Escape(ParagraphEndXml);
-
-  Result := Format(ParagraphPatternFormat, [StartPattern, PiecePattern, EndPattern]);
-end;
-
-class function TWordPageNumberParagraph.CreatePiecePattern: string;
-begin
-  const TextStartPattern  = TRegEx.Escape(TextStartXml);
-  const TextEndPattern    = TRegEx.Escape(TextEndXml);
-  const PageNumberPattern = TRegEx.Escape(PageNumberFieldXml);
-  const PageCountPattern  = TRegEx.Escape(PageCountFieldXml);
-
-  Result := Format(PiecePatternFormat, [TextStartPattern, TextEndPattern, PageNumberPattern, PageCountPattern]);
-end;
-
-class function TWordPageNumberParagraph.ReadFormat(const ParagraphXml: string): string;
-begin
-  Result := '';
-
-  const PiecePattern = CreatePiecePattern;
-  for var Piece in TRegEx.Matches(ParagraphXml, PiecePattern) do
-  begin
-    const PieceFormat = ReadPiece(Piece);
-    Result := Result + PieceFormat;
-  end;
-end;
-
-class function TWordPageNumberParagraph.ReadPiece(const Piece: TMatch): string;
-begin
-  const IsPageNumber = (Piece.Value = PageNumberFieldXml);
-  const IsPageCount  = (Piece.Value = PageCountFieldXml);
-
-  if IsPageNumber then
-  begin
-    Result := PageNumberToken;
-    Exit;
-  end;
-
-  if IsPageCount then
-  begin
-    Result := PageCountToken;
-    Exit;
-  end;
-
-  const EscapedText = Piece.Groups[TextGroup].Value;
-  Result := TXml.Unescape(EscapedText);
+  const Found = Copy(Content, Position, Length(Fragment));
+  Result := (Found = Fragment);
 end;
 
 end.

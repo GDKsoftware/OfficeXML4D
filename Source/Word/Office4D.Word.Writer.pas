@@ -41,8 +41,9 @@ type
     function GenerateHeaderFooterParagraphsXml(const Part: IWordHeaderFooter): string;
     function GenerateDrawingXml(const ImageRun: TWordRun; ImageIndex: Integer; RelIdOffset: Integer): string;
     function CollectHyperlinks: TList<string>;
-    function GetHyperlinkId(const Url: string; const Hyperlinks: TList<string>): Integer;
+    function IndexHyperlinks(const Hyperlinks: TList<string>): TDictionary<string, Integer>;
     function CollectImages: TList<TWordRun>;
+    function GetImageExtension(const Image: TWordImage): string;
     function GetImageContentType(const Extension: string): string;
     function HasListParagraphs: Boolean;
     function HasHeader: Boolean;
@@ -96,6 +97,7 @@ const
                                               'image/svg+xml');
 
   DefaultImageContentType = ContentTypePng;
+  UnknownImageExtension   = 'bin';
 
 { TWordDocumentWriter }
 
@@ -108,20 +110,36 @@ end;
 function TWordDocumentWriter.CollectHyperlinks: TList<string>;
 begin
   Result := TList<string>.Create;
-  for var Para in FContent.Paragraphs do
-  begin
-    for var RunIndex := 0 to Para.RunCount - 1 do
+
+  const KnownHyperlinks = TDictionary<string, Boolean>.Create;
+  try
+    for var Para in FContent.Paragraphs do
     begin
-      var Run := Para.Runs[RunIndex];
-      if (Run.Hyperlink <> '') and (not Result.Contains(Run.Hyperlink)) then
-        Result.Add(Run.Hyperlink);
+      for var RunIndex := 0 to Para.RunCount - 1 do
+      begin
+        const Hyperlink = Para.Runs[RunIndex].Hyperlink;
+        const IsNewHyperlink = ((Hyperlink <> '') and not KnownHyperlinks.ContainsKey(Hyperlink));
+        if IsNewHyperlink then
+        begin
+          KnownHyperlinks.Add(Hyperlink, True);
+          Result.Add(Hyperlink);
+        end;
+      end;
     end;
+  finally
+    KnownHyperlinks.Free;
   end;
 end;
 
-function TWordDocumentWriter.GetHyperlinkId(const Url: string; const Hyperlinks: TList<string>): Integer;
+// The 1-based number of every hyperlink in Hyperlinks, which holds each one
+// once. The caller frees the result.
+function TWordDocumentWriter.IndexHyperlinks(const Hyperlinks: TList<string>): TDictionary<string, Integer>;
 begin
-  Result := Hyperlinks.IndexOf(Url) + 1;
+  Result := TDictionary<string, Integer>.Create;
+  for var Index := 0 to Hyperlinks.Count - 1 do
+  begin
+    Result.Add(Hyperlinks[Index], Index + 1);
+  end;
 end;
 
 function TWordDocumentWriter.HasListParagraphs: Boolean;
@@ -193,7 +211,7 @@ begin
     try
       for var ImgRun in Images do
       begin
-        var Ext := LowerCase(ImgRun.GetImage.Extension);
+        var Ext := GetImageExtension(ImgRun.GetImage);
         if not Extensions.Contains(Ext) then
         begin
           Extensions.Add(Ext);
@@ -277,7 +295,7 @@ begin
     for var I := 0 to Images.Count - 1 do
     begin
       var ImgRun := Images[I];
-      var Ext := LowerCase(ImgRun.GetImage.Extension);
+      var Ext := GetImageExtension(ImgRun.GetImage);
       RelsContent := RelsContent +
         '<Relationship Id="rId' + IntToStr(NextId + I) + '" ' +
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" ' +
@@ -303,6 +321,7 @@ end;
 function TWordDocumentWriter.GenerateDocumentXml: string;
 begin
   var Hyperlinks := CollectHyperlinks;
+  const HyperlinkIds = IndexHyperlinks(Hyperlinks);
   var Images := CollectImages;
   try
     var Body := '';
@@ -401,7 +420,7 @@ begin
         else
         begin
           if HasHyperlink then
-            Body := Body + '<w:hyperlink r:id="rId' + IntToStr(GetHyperlinkId(Run.Hyperlink, Hyperlinks) + HyperlinkIdOffset) + '">';
+            Body := Body + '<w:hyperlink r:id="rId' + IntToStr(HyperlinkIds[Run.Hyperlink] + HyperlinkIdOffset) + '">';
 
           Body := Body + '<w:r>';
           Body := Body + GenerateRunPropertiesXml(Run.FontName, Run.Bold, Run.Italic, Run.Underline,
@@ -465,6 +484,7 @@ begin
       '<w:body>' + Body + SectPr + '</w:body>' +
       '</w:document>';
   finally
+    HyperlinkIds.Free;
     Hyperlinks.Free;
     Images.Free;
   end;
@@ -497,7 +517,7 @@ begin
     for var Idx := 0 to Images.Count - 1 do
     begin
       var Img := Images[Idx].GetImage;
-      var MediaPath := 'word/media/image' + IntToStr(Idx + 1) + '.' + LowerCase(Img.Extension);
+      var MediaPath := 'word/media/image' + IntToStr(Idx + 1) + '.' + GetImageExtension(Img);
       Zip.Add(Img.Data, MediaPath);
     end;
   finally
@@ -611,7 +631,7 @@ begin
         if WordCell.GetWidth > 0 then
           Result := Result + '<w:tcW w:w="' + IntToStr(WordCell.GetWidth) + '" w:type="dxa"/>';
         if WordCell.GetShading <> '' then
-          Result := Result + '<w:shd w:val="clear" w:fill="' + WordCell.GetShading + '"/>';
+          Result := Result + '<w:shd w:val="clear" w:fill="' + TXml.Escape(WordCell.GetShading) + '"/>';
         Result := Result + '</w:tcPr>';
       end;
 
@@ -747,7 +767,7 @@ begin
 
   const HasColor = (Border.Color <> '');
   if HasColor then
-    Result := Result + Format(BorderColorAttributeFormat, [Border.Color]);
+    Result := Result + Format(BorderColorAttributeFormat, [TXml.Escape(Border.Color)]);
 end;
 
 function TWordDocumentWriter.CollectImages: TList<TWordRun>;
@@ -763,6 +783,22 @@ begin
         Result.Add(WordRun);
     end;
   end;
+end;
+
+// The extension an image part is written with: lower case, letters and digits
+// only, because it becomes part of a part name and of attribute values.
+function TWordDocumentWriter.GetImageExtension(const Image: TWordImage): string;
+begin
+  Result := '';
+  for var Character in LowerCase(Image.Extension) do
+  begin
+    const IsPlain = CharInSet(Character, ['a'..'z', '0'..'9']);
+    if IsPlain then
+      Result := Result + Character;
+  end;
+
+  if Result.IsEmpty then
+    Result := UnknownImageExtension;
 end;
 
 function TWordDocumentWriter.GetImageContentType(const Extension: string): string;
