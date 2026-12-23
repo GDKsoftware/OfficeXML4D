@@ -21,6 +21,7 @@ uses
   Office4D.Word in '..\..\Source\Word\Office4D.Word.pas',
   Office4D.Word.Model in '..\..\Source\Word\Office4D.Word.Model.pas',
   Office4D.Word.PageNumber in '..\..\Source\Word\Office4D.Word.PageNumber.pas',
+  Office4D.Word.RunTokens in '..\..\Source\Word\Office4D.Word.RunTokens.pas',
   Office4D.Word.Reader in '..\..\Source\Word\Office4D.Word.Reader.pas',
   Office4D.Word.Writer in '..\..\Source\Word\Office4D.Word.Writer.pas',
   Office4D.Word.Document in '..\..\Source\Word\Office4D.Word.Document.pas',
@@ -47,6 +48,7 @@ uses
   Office4D.Tests.Word.RunContent in 'Office4D.Tests.Word.RunContent.pas',
   Office4D.Tests.Word.Tables in 'Office4D.Tests.Word.Tables.pas',
   Office4D.Tests.Word.PageNumber in 'Office4D.Tests.Word.PageNumber.pas',
+  Office4D.Tests.Word.RunTokens in 'Office4D.Tests.Word.RunTokens.pas',
   Office4D.Tests.Xml in 'Office4D.Tests.Xml.pas',
   Office4D.Tests.PowerPoint.AlternateContent in 'Office4D.Tests.PowerPoint.AlternateContent.pas',
   Office4D.Tests.Excel in 'Office4D.Tests.Excel.pas',
@@ -67,7 +69,8 @@ uses
   Office4D.Tests.Excel.XmlShape in 'Office4D.Tests.Excel.XmlShape.pas',
   Office4D.Tests.Word.XmlShape in 'Office4D.Tests.Word.XmlShape.pas',
   Office4D.Tests.PowerPoint.XmlShape in 'Office4D.Tests.PowerPoint.XmlShape.pas',
-  Office4D.Tests.InputLimits in 'Office4D.Tests.InputLimits.pas';
+  Office4D.Tests.InputLimits in 'Office4D.Tests.InputLimits.pas',
+  Office4D.Tests.DefaultLimits in 'Office4D.Tests.DefaultLimits.pas';
 
 var
   Runner: ITestRunner;

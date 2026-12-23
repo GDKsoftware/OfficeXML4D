@@ -89,7 +89,16 @@ Every format is returned as it is stored (png, jpeg, gif, emf, wmf, ...); filter
 
 ### Limits for Untrusted Input
 
-By default nothing limits how much a package may unpack, as before. When a document comes from an untrusted source, set read limits before loading, so a small zip bomb cannot fill the memory:
+A document, workbook or presentation reads with default limits, so a small file cannot unpack into an amount of data that fills the memory:
+
+| Limit | Default | Exceeding it raises |
+|-------|---------|---------------------|
+| `MaxPartSize`, uncompressed size of one part | 512 MB | `EPartTooLarge` |
+| `MaxPackageSize`, uncompressed size of all parts read during one load | 2 GB | `EPackageTooLarge` |
+| `MaxNestingDepth`, paragraphs or `mc:AlternateContent` inside each other | 64 | `ENestingTooDeep` |
+| Sheets in a workbook (`TExcelWorkbookReader.MaxSheetCount`) | 10,000 | `ETooManySheets` |
+
+All four exceptions descend from `EPackageLimitExceeded`. The defaults are far above what Word, Excel and PowerPoint files hold in practice: Word itself does not open a file larger than 512 MB. When documents come from an untrusted source, set lower limits that fit your application before loading:
 
 ```pascal
 uses
@@ -112,12 +121,24 @@ begin
 end;
 ```
 
-`IExcelWorkbook` and `IPowerPointPresentation` have the same `ReadLimits` property. `MaxPartSize` limits every part that is read; `MaxPackageSize` limits the sum of all bytes read from one package during one load. Both are checked against the size the zip central directory declares before a part is unpacked, and again while it is decompressed, because a header can lie. Exceeding a limit raises `EPartTooLarge` or `EPackageTooLarge`, both descendants of `EPackageLimitExceeded`. `TPackageReadLimits.Unlimited` restores the default.
+`IExcelWorkbook` and `IPowerPointPresentation` have the same `ReadLimits` property. `MaxPartSize` limits every part that is read; `MaxPackageSize` limits the sum of all bytes read from one package during one load. Both are checked against the size the zip central directory declares before a part is unpacked, and again while it is decompressed, because a header can lie. Exceeding a limit raises `EPartTooLarge` or `EPackageTooLarge`, both descendants of `EPackageLimitExceeded`. 
+To read a document that is larger than the defaults allow, raise the limits, or switch the size limits and the sheet limit off for a document from a source you trust:
+
+```pascal
+// Higher limits: 2 GB per part, 8 GB in total.
+Workbook.ReadLimits := TPackageReadLimits.Create(Int64(2) * 1024 * 1024 * 1024, Int64(8) * 1024 * 1024 * 1024);
+
+// No size limits and no sheet limit.
+Workbook.ReadLimits := TPackageReadLimits.Unlimited;
+
+// Back to the defaults.
+Workbook.ReadLimits := TPackageReadLimits.Default;
+```
 
 Three more bounds apply while a document is read:
 
-- **Nesting depth.** A paragraph inside other paragraphs (through text boxes) and an `mc:AlternateContent` inside others may sit at most 64 levels deep. A document that goes deeper raises `ENestingTooDeep`, also a descendant of `EPackageLimitExceeded`. This bound always applies, with or without size limits. Pass a third argument to choose your own depth: `TPackageReadLimits.Create(MaxPartSize, MaxPackageSize, MaxNestingDepth)`; 0 selects the default of 64.
-- **Shared formulas.** A shared formula is stored once in the file and written out for every cell that uses it. The characters of those written-out formulas count toward `MaxPackageSize`, so a sheet cannot grow far beyond the size of its parts. Without `MaxPackageSize` they are not counted.
+- **Nesting depth.** A paragraph inside other paragraphs (through text boxes) and an `mc:AlternateContent` inside others may sit at most 64 levels deep. A document that goes deeper raises `ENestingTooDeep`, also a descendant of `EPackageLimitExceeded`. This bound always applies, also with `TPackageReadLimits.Unlimited`. Pass a third argument to choose your own depth: `TPackageReadLimits.Create(MaxPartSize, MaxPackageSize, MaxNestingDepth)`; 0 selects the default of 64.
+- **Shared formulas.** A shared formula is stored once in the file and written out for every cell that uses it. The characters of those written-out formulas count toward `MaxPackageSize`, so a sheet cannot grow far beyond the size of its parts. With a `MaxPackageSize` of 0 they are not counted.
 - **Column widths.** A column width that the file gives for a range of columns is kept as one range and cut off at the 16,384 columns a sheet has (`TExcelSheet.MaxColumnCount`). `TExcelSheet.ColumnWidths` holds these ranges; saving writes one `col` element per range.
 
 When writing, text is escaped and characters that XML 1.0 cannot carry (control characters other than tab, line feed and carriage return, and unpaired surrogates) are left out, so a saved part is always well-formed XML. The extension of an image keeps only letters and digits, in lower case; an extension without any becomes `bin`.

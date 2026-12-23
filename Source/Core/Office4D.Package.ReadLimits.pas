@@ -3,13 +3,27 @@ unit Office4D.Package.ReadLimits;
 interface
 
 type
+  /// <summary>
+  /// What a reader accepts from one package. A new document, workbook or
+  /// presentation reads with Default; Unlimited lifts the size limits.
+  /// </summary>
   TPackageReadLimits = record
   public
     const
+      /// 512 MB uncompressed for one part.
+      DefaultMaxPartSize: Int64 = 512 * 1024 * 1024;
+
+      /// 2 GB uncompressed for all parts read during one load together.
+      DefaultMaxPackageSize: Int64 = Int64(2) * 1024 * 1024 * 1024;
+
       DefaultMaxNestingDepth = 64;
 
   public
+    /// Uncompressed bytes of one part; 0 means no limit.
     MaxPartSize: Int64;
+
+    /// Uncompressed bytes of all parts read during one load, plus the text a
+    /// reader derives from them; 0 means no limit.
     MaxPackageSize: Int64;
 
     /// <summary>
@@ -21,6 +35,13 @@ type
 
     class function Create(const MaxPartSize, MaxPackageSize: Int64): TPackageReadLimits; overload; static;
     class function Create(const MaxPartSize, MaxPackageSize: Int64; const MaxNestingDepth: Integer): TPackageReadLimits; overload; static;
+
+    /// The limits a reader starts with: DefaultMaxPartSize, DefaultMaxPackageSize
+    /// and DefaultMaxNestingDepth.
+    class function Default: TPackageReadLimits; static;
+
+    /// No limit on sizes, for documents from a trusted source that are larger
+    /// than Default allows. The nesting depth keeps its default.
     class function Unlimited: TPackageReadLimits; static;
 
     function IsUnlimited: Boolean;
@@ -45,6 +66,11 @@ begin
   Result.MaxPartSize     := MaxPartSize;
   Result.MaxPackageSize  := MaxPackageSize;
   Result.MaxNestingDepth := MaxNestingDepth;
+end;
+
+class function TPackageReadLimits.Default: TPackageReadLimits;
+begin
+  Result := Create(DefaultMaxPartSize, DefaultMaxPackageSize);
 end;
 
 class function TPackageReadLimits.Unlimited: TPackageReadLimits;

@@ -68,11 +68,13 @@ type
     FStyleNumberFormat: TList<string>;
 
     procedure ParseWorkbook(const Xml: string);
+    procedure CheckSheetCount(const SheetCount: Integer);
     function SheetVisibilityOf(const State: string): TExcelSheetVisibility;
     procedure ParseSharedStrings(const Xml: string);
     function RichTextOf(const RichTextXml, Prefix: string): string;
     function InlineStringOf(const CellXml, Prefix: string): string;
     procedure ParseStyles(const Xml: string);
+    function ReadStyleTableIndex(const Xf: TXmlElement; const AttributeName: string): Integer;
     function IsDateFormatCode(const FormatCode: string): Boolean;
     function GetFirstFormatSection(const FormatCode: string): string;
     function RemoveDelimitedText(const Text: string; const OpeningDelimiter, ClosingDelimiter: Char): string;
@@ -112,6 +114,11 @@ type
     function SheetPartPath(const Rels: TRelationships; const SheetIndex: Integer): string;
     procedure ReadSheetComments(const Package: TOXMLPackage; const Sheet: TExcelSheet; const SheetPath: string);
   public
+    const
+      /// The most sheets a workbook may hold; more raises ETooManySheets, unless
+      /// the read limits of the package are TPackageReadLimits.Unlimited.
+      MaxSheetCount = 10000;
+
     constructor Create(const Content: TExcelWorkbookContent);
     destructor Destroy; override;
 
@@ -125,11 +132,14 @@ uses
   System.Math,
   System.StrUtils,
   System.RegularExpressions,
+  Office4D.Errors,
   Office4D.Metadata,
   Office4D.Types;
 
 const
   InlineStringCellType = 'inlineStr';
+
+  TooManySheetsMessage = 'The workbook holds more than %d sheets';
 
   GeneralFormatCode   = 'General';
   SectionSeparator    = ';';
@@ -183,12 +193,23 @@ begin
   const Prefix = TXml.PrefixOf(Xml, NsSpreadsheetML);
   const RelationshipIdAttribute = TXml.PrefixOf(Xml, NsOfficeDocumentRelationships) + RelationshipIdName;
 
-  for var Element in TXml.FindElements(Xml, Prefix + 'sheet') do
+  const SheetElements = TXml.FindElements(Xml, Prefix + 'sheet');
+  CheckSheetCount(Length(SheetElements));
+
+  for var Element in SheetElements do
   begin
     const Sheet = FContent.CreateSheet(Element.Attribute('name'));
     Sheet.Visibility := SheetVisibilityOf(Element.Attribute('state'));
     FSheetRelationshipIds.Add(Element.Attribute(RelationshipIdAttribute));
   end;
+end;
+
+procedure TExcelWorkbookReader.CheckSheetCount(const SheetCount: Integer);
+begin
+  const IsLimited = not FPackage.ReadLimits.IsUnlimited;
+  const IsTooMany = (SheetCount > MaxSheetCount);
+  if IsLimited and IsTooMany then
+    raise ETooManySheets.CreateFmt(TooManySheetsMessage, [MaxSheetCount]);
 end;
 
 function TExcelWorkbookReader.SheetVisibilityOf(const State: string): TExcelSheetVisibility;
@@ -451,9 +472,9 @@ begin
           FStyleNumberFormat.Add(BuiltInFormatCode(NumFmtId));
         end;
 
-        const FontId   = StrToIntDef(Xf.Attribute('fontId'), 0);
-        const FillId   = StrToIntDef(Xf.Attribute('fillId'), 0);
-        const BorderId = StrToIntDef(Xf.Attribute('borderId'), 0);
+        const FontId   = ReadStyleTableIndex(Xf, 'fontId');
+        const FillId   = ReadStyleTableIndex(Xf, 'fillId');
+        const BorderId = ReadStyleTableIndex(Xf, 'borderId');
 
         FStyleBold.Add((FontId < FontsBold.Count) and (FontsBold[FontId]));
         FStyleItalic.Add((FontId < FontsItalic.Count) and (FontsItalic[FontId]));
@@ -554,6 +575,15 @@ begin
     FontsItalic.Free;
     FontsBold.Free;
   end;
+end;
+
+// An index below the tables is read as the first entry, which is also what a
+// missing attribute means.
+function TExcelWorkbookReader.ReadStyleTableIndex(const Xf: TXmlElement; const AttributeName: string): Integer;
+begin
+  const FirstEntry  = 0;
+  const StatedIndex = StrToIntDef(Xf.Attribute(AttributeName), FirstEntry);
+  Result := Max(StatedIndex, FirstEntry);
 end;
 
 // Heuristic used to classify a custom (non-built-in) format code, e.g.
@@ -773,14 +803,16 @@ begin
       begin
         const OldRow = StrToIntDef(RowPart, 0);
         if OldRow > 0 then
-          NewRowPart := IntToStr(OldRow + RowDelta);
+          NewRowPart := IntToStr(Int64(OldRow) + RowDelta);
       end;
 
       if (not ColAbs) and (ColDelta <> 0) then
       begin
-        var ColNum := TExcelSheet.ColumnLetterToNumber(ColPart);
-        Inc(ColNum, ColDelta);
-        NewColPart := TExcelSheet.ColumnNumberToLetters(ColNum);
+        const OldColumn = TExcelSheet.ColumnLetterToNumber(ColPart);
+        const NewColumn = Int64(OldColumn) + ColDelta;
+        const IsColumnNumber = (NewColumn <= MaxInt);
+        if IsColumnNumber then
+          NewColPart := TExcelSheet.ColumnNumberToLetters(Integer(NewColumn));
       end;
 
       if (NewColPart <> ColPart) or (NewRowPart <> RowPart) then

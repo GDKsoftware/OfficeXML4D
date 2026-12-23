@@ -1387,12 +1387,21 @@ end;
 
 class function TExcelSheet.ColumnLetterToNumber(const Column: string): Integer;
 begin
+  const LetterCount = 26;
+
   Result := 0;
   const UpperColumn = UpperCase(Column);
   for var CharIndex := 1 to Length(UpperColumn) do
   begin
     const CharVal = Ord(UpperColumn[CharIndex]) - Ord('A') + 1;
-    Result := Result * 26 + CharVal;
+    const WithLetter: Int64 = Int64(Result) * LetterCount + CharVal;
+
+    // A name too long for an Integer is far past the last column of a sheet.
+    const IsPastEveryColumn = (WithLetter > MaxInt);
+    if IsPastEveryColumn then
+      Exit(MaxInt);
+
+    Result := Integer(WithLetter);
   end;
 end;
 

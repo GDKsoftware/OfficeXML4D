@@ -74,7 +74,8 @@ const
 constructor TWordDocument.Create;
 begin
   inherited Create;
-  FContent := TWordDocumentContent.Create;
+  FContent    := TWordDocumentContent.Create;
+  FReadLimits := TPackageReadLimits.Default;
 end;
 
 destructor TWordDocument.Destroy;

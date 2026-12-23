@@ -80,6 +80,7 @@ begin
   FZipFile := nil;
   FStream := nil;
   FOwnsStream := False;
+  FReadLimits := TPackageReadLimits.Default;
   FPartIndexes := TDictionary<string, Integer>.Create;
 end;
 
