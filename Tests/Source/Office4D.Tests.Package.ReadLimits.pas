@@ -31,10 +31,7 @@ type
     procedure TearDown;
 
     [Test]
-    procedure ReadLimits_OfNewPackage_AreUnlimited;
-
-    [Test]
-    procedure ReadLimits_OfNewDocuments_AreUnlimited;
+    procedure ReadLimits_OfNewPackage_AreTheDefault;
 
     [Test]
     procedure GetPartBytes_WithinLimits_ReturnsWholePart;
@@ -109,24 +106,11 @@ begin
     TFile.Delete(FTempFile);
 end;
 
-procedure TPackageReadLimitsTests.ReadLimits_OfNewPackage_AreUnlimited;
+procedure TPackageReadLimitsTests.ReadLimits_OfNewPackage_AreTheDefault;
 begin
   const Limits = FPackage.ReadLimits;
-  Assert.IsTrue(Limits.IsUnlimited);
-end;
-
-procedure TPackageReadLimitsTests.ReadLimits_OfNewDocuments_AreUnlimited;
-begin
-  const Document     = TWordDocumentFactory.CreateDocument;
-  const Workbook     = TExcelWorkbookFactory.Create;
-  const Presentation = TPowerPointPresentationFactory.CreatePresentation;
-
-  const DocumentLimits     = Document.ReadLimits;
-  const WorkbookLimits     = Workbook.ReadLimits;
-  const PresentationLimits = Presentation.ReadLimits;
-  Assert.IsTrue(DocumentLimits.IsUnlimited);
-  Assert.IsTrue(WorkbookLimits.IsUnlimited);
-  Assert.IsTrue(PresentationLimits.IsUnlimited);
+  Assert.AreEqual(TPackageReadLimits.DefaultMaxPartSize, Limits.MaxPartSize);
+  Assert.AreEqual(TPackageReadLimits.DefaultMaxPackageSize, Limits.MaxPackageSize);
 end;
 
 procedure TPackageReadLimitsTests.GetPartBytes_WithinLimits_ReturnsWholePart;
@@ -145,6 +129,7 @@ procedure TPackageReadLimitsTests.GetPartBytes_WithoutLimits_ReadsLargePart;
 begin
   const LargePart = TTestPart.Create(FirstPartName, LargeText);
   TTestPackage.WriteParts(FTempFile, [LargePart]);
+  FPackage.ReadLimits := TPackageReadLimits.Unlimited;
   FPackage.Open(FTempFile);
 
   const PartBytes = FPackage.GetPartBytes(FirstPartName);

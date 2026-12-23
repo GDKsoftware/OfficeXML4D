@@ -60,6 +60,7 @@ begin
   inherited Create;
   FContent := TPowerPointContent.Create;
   FPackage := nil;
+  FReadLimits := TPackageReadLimits.Default;
 end;
 
 destructor TPowerPointPresentation.Destroy;

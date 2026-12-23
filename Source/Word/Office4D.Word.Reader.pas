@@ -9,6 +9,7 @@ uses
   Office4D.Package,
   Office4D.Word.Model,
   Office4D.Relationships,
+  Office4D.Word.RunTokens,
   Office4D.Xml;
 
 type
@@ -37,7 +38,9 @@ type
       const HyperlinkMap: TDictionary<string, string>);
     procedure ParseRun(const Para: TWordParagraph; const RunXml, Hyperlink: string);
     function FindPictures(const RunXml: string): TDictionary<Integer, TXmlElement>;
-    procedure ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);
+    procedure ParseRunToken(const Para: TWordParagraph; const Token: TWordRunToken; const PicturesByStart: TDictionary<Integer, TXmlElement>;
+                            const Hyperlink: string);
+    procedure AddTextRun(const Para: TWordParagraph; const EscapedText, Hyperlink: string);
     procedure ParsePicture(const Para: TWordParagraph; const Picture: TXmlElement);
     procedure ParseDrawing(const Para: TWordParagraph; const DrawingXml: string);
     function TryGetDrawingExtent(const DrawingXml: string; out Width, Height: Integer): Boolean;
@@ -92,8 +95,6 @@ const
   ElementVmlShape     = 'v:shape';
   ElementVmlImageData = 'v:imagedata';
   DrawingOpenTag      = '<' + ElementDrawing;
-  BreakOpenTag        = '<w:br';
-  TabOpenTag          = '<w:tab';
 
   RelTypeSuffixHyperlink = '/hyperlink';
   RelTypeSuffixHeader    = '/header';
@@ -121,10 +122,7 @@ const
 
   ParagraphsTooDeepMessage = 'Paragraphs are nested more than %d levels deep';
 
-  TextElementPattern = '<w:t(?:\s[^>]*)?>([^<]*)</w:t>';
-
-  RunContentPattern = TextElementPattern + '|<w:t\s*/>|<w:br(?:\s[^>]*)?/?>|<w:tab(?:\s[^>]*)?/?>' +
-                      '|<w:drawing[\s>]|<w:pict[\s>]';
+  UnknownRunTokenMessage = 'Unsupported run token: %d';
 
 { TWordDocumentReader }
 
@@ -313,13 +311,15 @@ procedure TWordDocumentReader.ParseRun(const Para: TWordParagraph; const RunXml,
 begin
   const PicturesByStart = FindPictures(RunXml);
   try
-    for var Match in TRegEx.Matches(RunXml, RunContentPattern, [roIgnoreCase]) do
-    begin
-      var Picture: TXmlElement;
-      if PicturesByStart.TryGetValue(Match.Index, Picture) then
-        ParsePicture(Para, Picture)
-      else
-        ParseRunText(Para, Match, Hyperlink);
+    const Tokenizer = TWordRunTokenizer.Create(RunXml);
+    try
+      var Token: TWordRunToken;
+      while Tokenizer.TryReadNext(Token) do
+      begin
+        ParseRunToken(Para, Token, PicturesByStart, Hyperlink);
+      end;
+    finally
+      Tokenizer.Free;
     end;
   finally
     PicturesByStart.Free;
@@ -340,32 +340,34 @@ begin
   end;
 end;
 
-procedure TWordDocumentReader.ParseRunText(const Para: TWordParagraph; const Match: TMatch; const Hyperlink: string);
+procedure TWordDocumentReader.ParseRunToken(const Para: TWordParagraph; const Token: TWordRunToken;
+                                            const PicturesByStart: TDictionary<Integer, TXmlElement>; const Hyperlink: string);
 begin
-  const MatchedXml   = Match.Value;
-  const IsBreak      = MatchedXml.StartsWith(BreakOpenTag);
-  const IsTab        = MatchedXml.StartsWith(TabOpenTag);
-  const HasTextGroup = (Match.Groups.Count > 1);
-
-  if IsBreak then
-  begin
-    Para.AddLineBreak;
-  end
-  else if IsTab then
-  begin
-    Para.AddTab;
-  end
-  else if HasTextGroup then
-  begin
-    const EscapedText = Match.Groups[1].Value;
-    const TextValue   = TXml.Unescape(EscapedText);
-    const HasText     = (TextValue <> '');
-    if HasText then
-    begin
-      const Run = Para.AddRun(TextValue);
-      Run.Hyperlink := Hyperlink;
-    end;
+  case Token.Kind of
+    TWordRunTokenKind.Text      : AddTextRun(Para, Token.EscapedText, Hyperlink);
+    TWordRunTokenKind.LineBreak : Para.AddLineBreak;
+    TWordRunTokenKind.Tab       : Para.AddTab;
+    TWordRunTokenKind.Picture   :
+      begin
+        // A picture element that is never closed is not in PicturesByStart.
+        var Picture: TXmlElement;
+        if PicturesByStart.TryGetValue(Token.Position, Picture) then
+          ParsePicture(Para, Picture);
+      end;
+  else
+    raise ENotSupportedException.CreateFmt(UnknownRunTokenMessage, [Ord(Token.Kind)]);
   end;
+end;
+
+procedure TWordDocumentReader.AddTextRun(const Para: TWordParagraph; const EscapedText, Hyperlink: string);
+begin
+  const TextValue = TXml.Unescape(EscapedText);
+  const HasText   = (TextValue <> '');
+  if not HasText then
+    Exit;
+
+  const Run = Para.AddRun(TextValue);
+  Run.Hyperlink := Hyperlink;
 end;
 
 procedure TWordDocumentReader.ParsePicture(const Para: TWordParagraph; const Picture: TXmlElement);
@@ -536,8 +538,18 @@ begin
 
   var Builder := TStringBuilder.Create;
   try
-    for var Match in TRegEx.Matches(Content, TextElementPattern, [roIgnoreCase]) do
-      Builder.Append(TXml.Unescape(Match.Groups[1].Value));
+    const Tokenizer = TWordRunTokenizer.Create(Content);
+    try
+      var Token: TWordRunToken;
+      while Tokenizer.TryReadNext(Token) do
+      begin
+        const IsText = (Token.Kind = TWordRunTokenKind.Text);
+        if IsText then
+          Builder.Append(TXml.Unescape(Token.EscapedText));
+      end;
+    finally
+      Tokenizer.Free;
+    end;
 
     Target.Text := Builder.ToString;
     Target.ShowPageNumber := HasPageNumber;

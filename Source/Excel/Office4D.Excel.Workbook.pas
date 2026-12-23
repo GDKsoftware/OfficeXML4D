@@ -64,7 +64,8 @@ uses
 constructor TExcelWorkbook.Create;
 begin
   inherited;
-  FContent := TExcelWorkbookContent.Create;
+  FContent    := TExcelWorkbookContent.Create;
+  FReadLimits := TPackageReadLimits.Default;
 end;
 
 destructor TExcelWorkbook.Destroy;
