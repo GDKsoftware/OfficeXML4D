@@ -135,13 +135,54 @@ type
     function ToRange: string;
   end;
 
+  /// A run of adjacent columns that share one custom width.
+  TExcelColumnWidthRange = record
+    FirstColumn: Integer;
+    LastColumn: Integer;
+    Width: Double;
+
+    class function Create(const FirstColumn, LastColumn: Integer; const Width: Double): TExcelColumnWidthRange; static;
+  end;
+
+  /// <summary>
+  /// The custom column widths of a sheet, kept as ranges so that a width given
+  /// for a span of columns costs one entry, however wide the span is.
+  /// </summary>
+  TExcelColumnWidths = class
+  private
+    // Ordered by FirstColumn and never overlapping; the lookups rely on both.
+    FRanges: TList<TExcelColumnWidthRange>;
+
+    function GetIndexOfFirstRangeEndingFrom(const Column: Integer): Integer;
+    function GetCount: Integer;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    /// Sets the width of FirstColumn up to and including LastColumn; an earlier
+    /// width of any of those columns is replaced.
+    procedure SetWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
+    function TryGetWidth(const Column: Integer; out Width: Double): Boolean;
+
+    /// Drops Column and moves every column after it one place back.
+    procedure DeleteColumn(const Column: Integer);
+
+    /// The ranges in column order.
+    function ToArray: TArray<TExcelColumnWidthRange>;
+
+    property Count: Integer read GetCount;
+  end;
+
   TExcelSheet = class(TInterfacedObject, IExcelSheet)
   private
     FName: string;
     FCells: TDictionary<string, IExcelCell>;
-    FColumnWidths: TDictionary<string, Double>;
+    FColumnWidths: TExcelColumnWidths;
     FRowHeights: TDictionary<Integer, Double>;
     FMergedRanges: TList<string>;
+
+    // The members of FMergedRanges, which keeps the order they were merged in.
+    FMergedRangeIndex: TDictionary<string, Boolean>;
     FVisibility: TExcelSheetVisibility;
     FFrozenRows: Integer;
     FFrozenColumns: Integer;
@@ -155,7 +196,14 @@ type
     procedure ClearLine(const AIsColumn: Boolean; const AIndex: Integer);
     procedure DeleteLine(const AIsColumn: Boolean; const AIndex: Integer);
     procedure RewriteOwnFormulas(const AIsColumn: Boolean; const AIndex: Integer);
+    procedure ReplaceMergedRanges(const MergedRanges: TList<string>);
     function GetUsedBounds: TExcelUsedBounds;
+  public
+    const
+      /// The last column and row a worksheet has.
+      MaxColumnCount = 16384;
+      MaxRowCount    = 1048576;
+
   public
     /// Address arithmetic, shared with whoever reads or writes cell references.
     class function ColumnLetterToNumber(const Column: string): Integer; static;
@@ -170,6 +218,10 @@ type
 
     procedure SetColumnWidth(const Column: string; const Width: Double);
     function GetColumnWidth(const Column: string): Double;
+
+    /// Not part of IExcelSheet: a reader restores a width given for a span of
+    /// columns as that span.
+    procedure SetColumnRangeWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
 
     procedure SetRowHeight(const Row: Integer; const Height: Double);
     function GetRowHeight(const Row: Integer): Double;
@@ -221,7 +273,7 @@ type
     procedure SetFrozenColumns(const Value: Integer);
 
     property Cells: TDictionary<string, IExcelCell> read FCells;
-    property ColumnWidths: TDictionary<string, Double> read FColumnWidths;
+    property ColumnWidths: TExcelColumnWidths read FColumnWidths;
     property RowHeights: TDictionary<Integer, Double> read FRowHeights;
     property MergedRangesList: TList<string> read FMergedRanges;
     property Visibility: TExcelSheetVisibility read FVisibility write FVisibility;
@@ -962,6 +1014,130 @@ begin
   Result := Format('%s%d:%s%d', [FirstColumnLetters, FirstRow, LastColumnLetters, LastRow]);
 end;
 
+{ TExcelColumnWidthRange }
+
+class function TExcelColumnWidthRange.Create(const FirstColumn, LastColumn: Integer; const Width: Double): TExcelColumnWidthRange;
+begin
+  Result.FirstColumn := FirstColumn;
+  Result.LastColumn  := LastColumn;
+  Result.Width       := Width;
+end;
+
+{ TExcelColumnWidths }
+
+constructor TExcelColumnWidths.Create;
+begin
+  inherited Create;
+  FRanges := TList<TExcelColumnWidthRange>.Create;
+end;
+
+destructor TExcelColumnWidths.Destroy;
+begin
+  FRanges.Free;
+  inherited;
+end;
+
+procedure TExcelColumnWidths.SetWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
+begin
+  const IsEmptyRange = (LastColumn < FirstColumn);
+  if IsEmptyRange then
+    Exit;
+
+  const FirstTouched = GetIndexOfFirstRangeEndingFrom(FirstColumn);
+  const Replacement  = TList<TExcelColumnWidthRange>.Create;
+  try
+    var NextUntouched := FirstTouched;
+    while (NextUntouched < FRanges.Count) and (FRanges[NextUntouched].FirstColumn <= LastColumn) do
+    begin
+      const Touched = FRanges[NextUntouched];
+
+      const StartsBefore = (Touched.FirstColumn < FirstColumn);
+      if StartsBefore then
+        Replacement.Add(TExcelColumnWidthRange.Create(Touched.FirstColumn, FirstColumn - 1, Touched.Width));
+
+      const IsFirstTouched = (NextUntouched = FirstTouched);
+      if IsFirstTouched then
+        Replacement.Add(TExcelColumnWidthRange.Create(FirstColumn, LastColumn, Width));
+
+      const EndsAfter = (Touched.LastColumn > LastColumn);
+      if EndsAfter then
+        Replacement.Add(TExcelColumnWidthRange.Create(LastColumn + 1, Touched.LastColumn, Touched.Width));
+
+      Inc(NextUntouched);
+    end;
+
+    const TouchesNothing = (NextUntouched = FirstTouched);
+    if TouchesNothing then
+      Replacement.Add(TExcelColumnWidthRange.Create(FirstColumn, LastColumn, Width));
+
+    FRanges.DeleteRange(FirstTouched, NextUntouched - FirstTouched);
+    FRanges.InsertRange(FirstTouched, Replacement);
+  finally
+    Replacement.Free;
+  end;
+end;
+
+function TExcelColumnWidths.TryGetWidth(const Column: Integer; out Width: Double): Boolean;
+begin
+  Width := 0;
+
+  const Index = GetIndexOfFirstRangeEndingFrom(Column);
+  Result := ((Index < FRanges.Count) and (FRanges[Index].FirstColumn <= Column));
+  if Result then
+    Width := FRanges[Index].Width;
+end;
+
+// Binary search: the ranges before the result all end before Column.
+function TExcelColumnWidths.GetIndexOfFirstRangeEndingFrom(const Column: Integer): Integer;
+begin
+  var SearchStart := 0;
+  var SearchEnd   := FRanges.Count;
+  while SearchStart < SearchEnd do
+  begin
+    const Middle = (SearchStart + SearchEnd) div 2;
+    const EndsBeforeColumn = (FRanges[Middle].LastColumn < Column);
+    if EndsBeforeColumn then
+      SearchStart := Middle + 1
+    else
+      SearchEnd := Middle;
+  end;
+
+  Result := SearchStart;
+end;
+
+procedure TExcelColumnWidths.DeleteColumn(const Column: Integer);
+begin
+  for var Index := FRanges.Count - 1 downto 0 do
+  begin
+    var Range := FRanges[Index];
+
+    const EndsBeforeColumn = (Range.LastColumn < Column);
+    if EndsBeforeColumn then
+      Break;
+
+    const StartsAfterColumn = (Range.FirstColumn > Column);
+    if StartsAfterColumn then
+      Dec(Range.FirstColumn);
+    Dec(Range.LastColumn);
+
+    const IsEmptied = (Range.LastColumn < Range.FirstColumn);
+    if IsEmptied then
+      FRanges.Delete(Index)
+    else
+      FRanges[Index] := Range;
+  end;
+end;
+
+function TExcelColumnWidths.ToArray: TArray<TExcelColumnWidthRange>;
+begin
+  Result := FRanges.ToArray;
+end;
+
+function TExcelColumnWidths.GetCount: Integer;
+begin
+  Result := FRanges.Count;
+end;
+
 { TExcelSheet }
 
 constructor TExcelSheet.Create(const Name: string);
@@ -969,9 +1145,10 @@ begin
   inherited Create;
   FName := Name;
   FCells := TDictionary<string, IExcelCell>.Create;
-  FColumnWidths := TDictionary<string, Double>.Create;
+  FColumnWidths := TExcelColumnWidths.Create;
   FRowHeights := TDictionary<Integer, Double>.Create;
   FMergedRanges := TList<string>.Create;
+  FMergedRangeIndex := TDictionary<string, Boolean>.Create;
   FNotes := TDictionary<string, string>.Create;
   FPageMargins := TExcelPageMargins.Normal;
 end;
@@ -979,6 +1156,7 @@ end;
 destructor TExcelSheet.Destroy;
 begin
   FNotes.Free;
+  FMergedRangeIndex.Free;
   FMergedRanges.Free;
   FRowHeights.Free;
   FColumnWidths.Free;
@@ -1033,13 +1211,19 @@ end;
 
 procedure TExcelSheet.SetColumnWidth(const Column: string; const Width: Double);
 begin
-  FColumnWidths.AddOrSetValue(UpperCase(Column), Width);
+  const ColumnNumber = ColumnLetterToNumber(Column);
+  FColumnWidths.SetWidth(ColumnNumber, ColumnNumber, Width);
+end;
+
+procedure TExcelSheet.SetColumnRangeWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
+begin
+  FColumnWidths.SetWidth(FirstColumn, LastColumn, Width);
 end;
 
 function TExcelSheet.GetColumnWidth(const Column: string): Double;
 begin
-  if not FColumnWidths.TryGetValue(UpperCase(Column), Result) then
-    Result := 0;
+  const ColumnNumber = ColumnLetterToNumber(Column);
+  FColumnWidths.TryGetWidth(ColumnNumber, Result);
 end;
 
 procedure TExcelSheet.SetRowHeight(const Row: Integer; const Height: Double);
@@ -1055,8 +1239,26 @@ end;
 
 procedure TExcelSheet.MergeCells(const Range: string);
 begin
-  if not FMergedRanges.Contains(UpperCase(Range)) then
-    FMergedRanges.Add(UpperCase(Range));
+  const MergedRange     = UpperCase(Range);
+  const IsAlreadyMerged = FMergedRangeIndex.ContainsKey(MergedRange);
+  if IsAlreadyMerged then
+    Exit;
+
+  FMergedRangeIndex.Add(MergedRange, True);
+  FMergedRanges.Add(MergedRange);
+end;
+
+// Takes ownership of MergedRanges.
+procedure TExcelSheet.ReplaceMergedRanges(const MergedRanges: TList<string>);
+begin
+  FMergedRanges.Free;
+  FMergedRanges := MergedRanges;
+
+  FMergedRangeIndex.Clear;
+  for var MergedRange in FMergedRanges do
+  begin
+    FMergedRangeIndex.AddOrSetValue(MergedRange, True);
+  end;
 end;
 
 function TExcelSheet.GetMergedRanges: TArray<string>;
@@ -1363,18 +1565,7 @@ begin
   // 2. Column widths (column delete) or row heights (row delete) shift the same way.
   if AIsColumn then
   begin
-    var NewWidths := TDictionary<string, Double>.Create;
-    for var Pair in FColumnWidths do
-    begin
-      var ColIdx := ColumnLetterToNumber(Pair.Key);
-      if ColIdx = AIndex then
-        Continue;
-      if ColIdx > AIndex then
-        Dec(ColIdx);
-      NewWidths.Add(ColumnNumberToLetters(ColIdx), Pair.Value);
-    end;
-    FColumnWidths.Free;
-    FColumnWidths := NewWidths;
+    FColumnWidths.DeleteColumn(AIndex);
   end
   else
   begin
@@ -1427,8 +1618,7 @@ begin
       Continue;
     NewMerges.Add(ColumnNumberToLetters(C1) + IntToStr(R1) + ':' + ColumnNumberToLetters(C2) + IntToStr(R2));
   end;
-  FMergedRanges.Free;
-  FMergedRanges := NewMerges;
+  ReplaceMergedRanges(NewMerges);
 
   // 4. Frozen pane counts: a deleted line at or before the frozen boundary shrinks it.
   if AIsColumn then

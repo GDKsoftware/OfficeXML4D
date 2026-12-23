@@ -31,6 +31,11 @@ type
     function GetSharedStringIndex(const Value: string): Integer;
     function BuildStyleMap: TDictionary<string, Integer>;
     function GetStyleKey(const Cell: TExcelCell): string;
+    function GetFontKey(const Cell: TExcelCell): string;
+    function GetBorderKey(const Cell: TExcelCell): string;
+    class function EncodeKeyField(const Value: string): string; static;
+    class function DecodeKeyField(const Value: string): string; static;
+    class procedure AddDistinct<T>(const Values: TList<T>; const Indexes: TDictionary<T, Integer>; const Value: T); static;
     function GetCellStyleIndex(const Cell: TExcelCell; const StyleMap: TDictionary<string, Integer>): Integer;
     function CachedValueText(const Cell: TExcelCell): string;
 
@@ -78,6 +83,19 @@ const
   PartSheetSuffix = '.xml';
 
   UnsupportedPageOrientationMessage = 'Unsupported page orientation: %d';
+
+  // A style key joins its fields with KeyFieldSeparator. Free text among them
+  // is stored with the separator and the escape character itself encoded, so
+  // splitting a key always yields the fields it was built from.
+  KeyFieldSeparator        = '|';
+  KeyFieldEscape           = '%';
+  EncodedKeyFieldSeparator = '%7C';
+  EncodedKeyFieldEscape    = '%25';
+
+  FontKeyFormat   = '%d|%d|%d|%s|%s|%d|%d';
+  PlainFontKey    = '0|0|0|||0|0';
+  BorderKeyFormat = '%d|%d|%d|%d|%d|%d|%d|%d';
+  PlainBorderKey  = '0|0|0|0|0|0|0|0';
 
 { TExcelWorkbookWriter }
 
@@ -355,11 +373,11 @@ begin
     if HasColumnWidths then
     begin
       SB.Append('<cols>');
-      for var ColPair in Sheet.ColumnWidths do
+      for var WidthRange in Sheet.ColumnWidths.ToArray do
       begin
-        const ColNum = TExcelSheet.ColumnLetterToNumber(ColPair.Key);
-        const WidthStr = FormatFloat('0.##', ColPair.Value, TFormatSettings.Invariant);
-        SB.Append('<col min="' + IntToStr(ColNum) + '" max="' + IntToStr(ColNum) + '" width="' + WidthStr + '" customWidth="1"/>');
+        const WidthStr = FormatFloat('0.##', WidthRange.Width, TFormatSettings.Invariant);
+        SB.Append(Format('<col min="%d" max="%d" width="%s" customWidth="1"/>',
+                         [WidthRange.FirstColumn, WidthRange.LastColumn, WidthStr]));
       end;
       SB.Append('</cols>');
     end;
@@ -392,7 +410,7 @@ begin
         for var Row in RowCells.Keys do
           SortedRows.Add(Row);
         for var HeightRow in Sheet.RowHeights.Keys do
-          if not SortedRows.Contains(HeightRow) then
+          if not RowCells.ContainsKey(HeightRow) then
             SortedRows.Add(HeightRow);
         SortedRows.Sort;
 
@@ -517,7 +535,7 @@ begin
     begin
       SB.Append('<mergeCells count="' + IntToStr(Sheet.MergedRangesList.Count) + '">');
       for var MergeRange in Sheet.MergedRangesList do
-        SB.Append('<mergeCell ref="' + MergeRange + '"/>');
+        SB.Append('<mergeCell ref="' + TXml.Escape(MergeRange) + '"/>');
       SB.Append('</mergeCells>');
     end;
 
@@ -692,10 +710,10 @@ begin
     Ord(Cell.GetBold),
     Cell.GetBackgroundColor,
     DateFlag,
-    Cell.GetNumberFormat,
+    EncodeKeyField(Cell.GetNumberFormat),
     Ord(Cell.GetItalic),
     Ord(Cell.GetUnderline),
-    Cell.GetFontName,
+    EncodeKeyField(Cell.GetFontName),
     FontSizeStr,
     Ord(Cell.GetBorderStyle([TExcelBorderSide.Top])),             // 8
     Cell.GetBorderColor([TExcelBorderSide.Top]),                  // 9
@@ -711,6 +729,50 @@ begin
     Cell.GetFontColor,
     Ord(Cell.GetStrikeout)
   ]);
+end;
+
+function TExcelWorkbookWriter.GetFontKey(const Cell: TExcelCell): string;
+begin
+  var FontSizeStr := '';
+  if Cell.GetFontSize <> 0 then
+    FontSizeStr := FormatFloat('0.##', Cell.GetFontSize, TFormatSettings.Invariant);
+
+  Result := Format(FontKeyFormat, [Ord(Cell.GetBold), Ord(Cell.GetItalic), Ord(Cell.GetUnderline), EncodeKeyField(Cell.GetFontName),
+                                   FontSizeStr, Cell.GetFontColor, Ord(Cell.GetStrikeout)]);
+end;
+
+function TExcelWorkbookWriter.GetBorderKey(const Cell: TExcelCell): string;
+begin
+  Result := Format(BorderKeyFormat, [
+    Ord(Cell.GetBorderStyle([TExcelBorderSide.Top])), Cell.GetBorderColor([TExcelBorderSide.Top]),
+    Ord(Cell.GetBorderStyle([TExcelBorderSide.Right])), Cell.GetBorderColor([TExcelBorderSide.Right]),
+    Ord(Cell.GetBorderStyle([TExcelBorderSide.Bottom])), Cell.GetBorderColor([TExcelBorderSide.Bottom]),
+    Ord(Cell.GetBorderStyle([TExcelBorderSide.Left])), Cell.GetBorderColor([TExcelBorderSide.Left])]);
+end;
+
+class function TExcelWorkbookWriter.EncodeKeyField(const Value: string): string;
+begin
+  // The escape character goes first, so the escapes added for the separator stay as they are.
+  const WithoutEscape = StringReplace(Value, KeyFieldEscape, EncodedKeyFieldEscape, [rfReplaceAll]);
+  Result := StringReplace(WithoutEscape, KeyFieldSeparator, EncodedKeyFieldSeparator, [rfReplaceAll]);
+end;
+
+class function TExcelWorkbookWriter.DecodeKeyField(const Value: string): string;
+begin
+  const WithSeparator = StringReplace(Value, EncodedKeyFieldSeparator, KeyFieldSeparator, [rfReplaceAll]);
+  Result := StringReplace(WithSeparator, EncodedKeyFieldEscape, KeyFieldEscape, [rfReplaceAll]);
+end;
+
+// Appends Value to Values unless it is in there already. Indexes holds the
+// position of every value, so neither this check nor a later lookup is a scan.
+class procedure TExcelWorkbookWriter.AddDistinct<T>(const Values: TList<T>; const Indexes: TDictionary<T, Integer>; const Value: T);
+begin
+  const IsKnown = Indexes.ContainsKey(Value);
+  if IsKnown then
+    Exit;
+
+  Indexes.Add(Value, Values.Count);
+  Values.Add(Value);
 end;
 
 function TExcelWorkbookWriter.BuildStyleMap: TDictionary<string, Integer>;
@@ -827,38 +889,33 @@ begin
   var NumFormats := TList<string>.Create;
   var FontKeys := TList<string>.Create;
   var BorderKeys := TList<string>.Create;
-
-  for var Sheet in FContent.Sheets do
-  begin
-    var ExcelSheet := Sheet as TExcelSheet;
-    for var Pair in ExcelSheet.Cells do
-    begin
-      var Cell := Pair.Value as TExcelCell;
-      if (Cell.GetBackgroundColor <> 0) and (not Colors.Contains(Cell.GetBackgroundColor)) then
-        Colors.Add(Cell.GetBackgroundColor);
-      if (Cell.GetNumberFormat <> '') and (not NumFormats.Contains(Cell.GetNumberFormat)) then
-        NumFormats.Add(Cell.GetNumberFormat);
-
-      var FontSizeStr := '';
-      if Cell.GetFontSize <> 0 then
-        FontSizeStr := FormatFloat('0.##', Cell.GetFontSize, TFormatSettings.Invariant);
-      const FontKey = Format('%d|%d|%d|%s|%s|%d|%d', [
-        Ord(Cell.GetBold), Ord(Cell.GetItalic), Ord(Cell.GetUnderline), Cell.GetFontName, FontSizeStr, Cell.GetFontColor, Ord(Cell.GetStrikeout)]);
-      if (FontKey <> '0|0|0|||0|0') and (not FontKeys.Contains(FontKey)) then
-        FontKeys.Add(FontKey);
-
-      const BorderKey = Format('%d|%d|%d|%d|%d|%d|%d|%d', [
-        Ord(Cell.GetBorderStyle([TExcelBorderSide.Top])), Cell.GetBorderColor([TExcelBorderSide.Top]),
-        Ord(Cell.GetBorderStyle([TExcelBorderSide.Right])), Cell.GetBorderColor([TExcelBorderSide.Right]),
-        Ord(Cell.GetBorderStyle([TExcelBorderSide.Bottom])), Cell.GetBorderColor([TExcelBorderSide.Bottom]),
-        Ord(Cell.GetBorderStyle([TExcelBorderSide.Left])), Cell.GetBorderColor([TExcelBorderSide.Left])]);
-      if (BorderKey <> '0|0|0|0|0|0|0|0') and (not BorderKeys.Contains(BorderKey)) then
-        BorderKeys.Add(BorderKey);
-    end;
-  end;
-
+  const ColorIndexes = TDictionary<Cardinal, Integer>.Create;
+  const NumFormatIndexes = TDictionary<string, Integer>.Create;
+  const FontKeyIndexes = TDictionary<string, Integer>.Create;
+  const BorderKeyIndexes = TDictionary<string, Integer>.Create;
   var SB := TStringBuilder.Create;
   try
+    for var Sheet in FContent.Sheets do
+    begin
+      var ExcelSheet := Sheet as TExcelSheet;
+      for var Pair in ExcelSheet.Cells do
+      begin
+        var Cell := Pair.Value as TExcelCell;
+        if Cell.GetBackgroundColor <> 0 then
+          AddDistinct<Cardinal>(Colors, ColorIndexes, Cell.GetBackgroundColor);
+        if Cell.GetNumberFormat <> '' then
+          AddDistinct<string>(NumFormats, NumFormatIndexes, Cell.GetNumberFormat);
+
+        const FontKey = GetFontKey(Cell);
+        if FontKey <> PlainFontKey then
+          AddDistinct<string>(FontKeys, FontKeyIndexes, FontKey);
+
+        const BorderKey = GetBorderKey(Cell);
+        if BorderKey <> PlainBorderKey then
+          AddDistinct<string>(BorderKeys, BorderKeyIndexes, BorderKey);
+      end;
+    end;
+
     SB.Append(XmlDeclaration);
     SB.Append('<styleSheet xmlns="' + SpreadsheetNs + '">');
 
@@ -877,11 +934,11 @@ begin
     SB.Append('<font><sz val="11"/><name val="Calibri"/></font>');
     for var FontKey in FontKeys do
     begin
-      const FontParts = FontKey.Split(['|']);
+      const FontParts = FontKey.Split([KeyFieldSeparator]);
       const IsBold = FontParts[0] = '1';
       const IsItalic = FontParts[1] = '1';
       const IsUnderline = FontParts[2] = '1';
-      const Name = FontParts[3];
+      const Name = DecodeKeyField(FontParts[3]);
       const Size = FontParts[4];
       const FontColor = StrToIntDef(FontParts[5], 0);
       const IsStrikeout = FontParts[6] = '1';
@@ -891,7 +948,7 @@ begin
       if IsUnderline then SB.Append('<u/>');
       if IsStrikeout then SB.Append('<strike/>');
       if Size <> '' then
-        SB.Append('<sz val="' + Size + '"/>')
+        SB.Append('<sz val="' + TXml.Escape(Size) + '"/>')
       else
         SB.Append('<sz val="11"/>');
       if FontColor <> 0 then
@@ -953,11 +1010,11 @@ begin
 
       for var StylePair in SortedStyles do
       begin
-        const Parts = StylePair.Key.Split(['|']);
+        const Parts = StylePair.Key.Split([KeyFieldSeparator]);
         const IsBold = Parts[0] = '1';
         const BgColor = StrToIntDef(Parts[1], 0);
         const DateFlag = StrToIntDef(Parts[2], 0);
-        const CustomFormat = Parts[3];
+        const CustomFormat = DecodeKeyField(Parts[3]);
         const IsItalic = Parts[4] = '1';
         const IsUnderline = Parts[5] = '1';
         const CellFontName = Parts[6];
@@ -976,32 +1033,35 @@ begin
         const CellFontColor = StrToIntDef(Parts[19], 0);
         const CellStrikeout = Parts[20] = '1';
 
-        // Must match the FontKeys population format in the collection loop above,
-        // field-for-field — this 5-vs-6-field mismatch was the original FontColor bug.
-        const FontKey = Format('%d|%d|%d|%s|%s|%d|%d', [
+        // Must match GetFontKey field-for-field; the font name is still in its key form here.
+        const FontKey = Format(FontKeyFormat, [
           Ord(IsBold), Ord(IsItalic), Ord(IsUnderline), CellFontName, CellFontSize, CellFontColor, Ord(CellStrikeout)]);
         var FontId := 0;
-        if FontKey <> '0|0|0|||0|0' then
-          FontId := 1 + FontKeys.IndexOf(FontKey);
+        var FontIndex: Integer;
+        if FontKeyIndexes.TryGetValue(FontKey, FontIndex) then
+          FontId := 1 + FontIndex;
 
         var FillId := 0;
-        if BgColor <> 0 then
-          FillId := 2 + Colors.IndexOf(BgColor);
+        var ColorIndex: Integer;
+        if ColorIndexes.TryGetValue(Cardinal(BgColor), ColorIndex) then
+          FillId := 2 + ColorIndex;
 
-        const BorderKey = Format('%d|%d|%d|%d|%d|%d|%d|%d', [
+        const BorderKey = Format(BorderKeyFormat, [
           Ord(CellBorderTopStyle), CellBorderTopColor,
           Ord(CellBorderRightStyle), CellBorderRightColor,
           Ord(CellBorderBottomStyle), CellBorderBottomColor,
           Ord(CellBorderLeftStyle), CellBorderLeftColor]);
         var BorderId := 0;
-        if BorderKey <> '0|0|0|0|0|0|0|0' then
-          BorderId := 1 + BorderKeys.IndexOf(BorderKey);
+        var BorderIndex: Integer;
+        if BorderKeyIndexes.TryGetValue(BorderKey, BorderIndex) then
+          BorderId := 1 + BorderIndex;
 
         // A user-supplied NumberFormat overrides the default date format, so custom
         // formats also work on date cells.
         var NumFmtId := 0;
-        if CustomFormat <> '' then
-          NumFmtId := 165 + NumFormats.IndexOf(CustomFormat)
+        var NumFormatIndex: Integer;
+        if NumFormatIndexes.TryGetValue(CustomFormat, NumFormatIndex) then
+          NumFmtId := 165 + NumFormatIndex
         else if DateFlag = 1 then
           NumFmtId := 14
         else if DateFlag = 2 then
@@ -1043,6 +1103,10 @@ begin
     Result := SB.ToString;
   finally
     SB.Free;
+    BorderKeyIndexes.Free;
+    FontKeyIndexes.Free;
+    NumFormatIndexes.Free;
+    ColorIndexes.Free;
     BorderKeys.Free;
     FontKeys.Free;
     NumFormats.Free;

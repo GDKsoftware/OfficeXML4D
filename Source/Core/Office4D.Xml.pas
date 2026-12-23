@@ -29,6 +29,8 @@ type
   /// Shared XML text helpers used by the Word, Excel and PowerPoint modules.
   /// Escape is applied when writing element/attribute text, Unescape when
   /// reading it back, so text round-trips through the five predefined entities.
+  /// Escape leaves out what XML 1.0 cannot carry at all: control characters
+  /// other than tab, line feed and carriage return, and unpaired surrogates.
   /// </summary>
   TXml = record
   private
@@ -36,6 +38,10 @@ type
     class function IsTagNameEnd(const Value: Char): Boolean; static;
     class function CloseTagEnd(const Xml, ClosePrefix: string; const Cursor: Integer): Integer; static;
     class function SelectAlternateContentBranch(const AlternateContentXml: string): string; static;
+    class function ReduceAlternateContentLevel(const Xml: string; const MaxNestingDepth, Depth: Integer): string; static;
+    class function IsWrittenUnchanged(const Value: string; const Index: Integer): Boolean; static;
+    class function IsSurrogatePairAt(const Value: string; const Index: Integer): Boolean; static;
+    class procedure AppendEscaped(const Builder: TStringBuilder; const Character: Char); static;
     class function TryDecodeReference(const Value: string; const Start: Integer; out Decoded: string;
                                       out ReferenceEnd: Integer): Boolean; static;
     class function TryDecodeEntity(const Name: string; out Decoded: string): Boolean; static;
@@ -111,10 +117,16 @@ type
     /// Replaces every mc:AlternateContent element by the branch a consumer is
     /// meant to read: the first mc:Choice, or mc:Fallback when no choice is
     /// offered. Both branches describe the same content, so reading them both
-    /// yields every shape and its text twice. Each pass unwraps one nesting
-    /// level and always shortens the XML, so the loop terminates.
+    /// yields every shape and its text twice. A branch that holds
+    /// mc:AlternateContent elements of its own is reduced the same way, at
+    /// most MaxNestingDepth levels deep; deeper nesting raises ENestingTooDeep.
     /// </summary>
-    class function ReduceAlternateContent(const Xml: string): string; static;
+    class function ReduceAlternateContent(const Xml: string; const MaxNestingDepth: Integer): string; overload; static;
+
+    /// <summary>
+    /// ReduceAlternateContent with TPackageReadLimits.DefaultMaxNestingDepth.
+    /// </summary>
+    class function ReduceAlternateContent(const Xml: string): string; overload; static;
   end;
 
 implementation
@@ -123,7 +135,9 @@ uses
   System.Character,
   System.Generics.Collections,
   System.RegularExpressions,
-  System.StrUtils;
+  System.StrUtils,
+  Office4D.Errors,
+  Office4D.Package.ReadLimits;
 
 type
   /// <summary>
@@ -166,6 +180,10 @@ const
 
   PredefinedEntityNames:      array[0..4] of string = ('lt', 'gt', 'quot', 'apos', 'amp');
   PredefinedEntityCharacters: array[0..4] of Char   = ('<', '>', '"', '''', '&');
+
+  SurrogatePairLength = 2;
+
+  AlternateContentTooDeepMessage = 'mc:AlternateContent is nested more than %d levels deep';
 
 { TAttributeScanner }
 
@@ -249,13 +267,66 @@ end;
 
 class function TXml.Escape(const Value: string): string;
 begin
-  Result := Value;
-  // & must be replaced first so the entities added below are not re-escaped.
-  Result := StringReplace(Result, '&', '&amp;', [rfReplaceAll]);
-  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '"', '&quot;', [rfReplaceAll]);
-  Result := StringReplace(Result, '''', '&apos;', [rfReplaceAll]);
+  const ValueLength = Length(Value);
+
+  var Index := 1;
+  while (Index <= ValueLength) and IsWrittenUnchanged(Value, Index) do
+    Inc(Index);
+
+  const IsUnchanged = (Index > ValueLength);
+  if IsUnchanged then
+    Exit(Value);
+
+  const Builder = TStringBuilder.Create(ValueLength);
+  try
+    Builder.Append(Value, 0, Index - 1);
+
+    while Index <= ValueLength do
+    begin
+      if IsSurrogatePairAt(Value, Index) then
+      begin
+        Builder.Append(Value, Index - 1, SurrogatePairLength);
+        Inc(Index, SurrogatePairLength);
+      end
+      else
+      begin
+        AppendEscaped(Builder, Value[Index]);
+        Inc(Index);
+      end;
+    end;
+
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+class function TXml.IsWrittenUnchanged(const Value: string; const Index: Integer): Boolean;
+begin
+  const Character     = Value[Index];
+  const IsMarkup      = CharInSet(Character, ['&', '<', '>', '"', '''']);
+  const IsXmlText     = IsXmlCharacter(Ord(Character));
+  Result := (IsXmlText and not IsMarkup);
+end;
+
+class function TXml.IsSurrogatePairAt(const Value: string; const Index: Integer): Boolean;
+begin
+  const HasNext = (Index < Length(Value));
+  Result := (HasNext and Value[Index].IsHighSurrogate and Value[Index + 1].IsLowSurrogate);
+end;
+
+class procedure TXml.AppendEscaped(const Builder: TStringBuilder; const Character: Char);
+begin
+  case Character of
+    '&'  : Builder.Append('&amp;');
+    '<'  : Builder.Append('&lt;');
+    '>'  : Builder.Append('&gt;');
+    '"'  : Builder.Append('&quot;');
+    '''' : Builder.Append('&apos;');
+  else
+    if IsXmlCharacter(Ord(Character)) then
+      Builder.Append(Character);
+  end;
 end;
 
 class function TXml.Unescape(const Value: string): string;
@@ -630,19 +701,32 @@ end;
 
 class function TXml.ReduceAlternateContent(const Xml: string): string;
 begin
-  Result := Xml;
+  Result := ReduceAlternateContent(Xml, TPackageReadLimits.DefaultMaxNestingDepth);
+end;
 
-  var Elements := FindElements(Result, ElementAlternateContent);
-  while Length(Elements) > 0 do
-  begin
-    Result := ReplaceElements(Result, Elements,
-      function(Element: TXmlElement): string
-      begin
-        Result := TXml.SelectAlternateContentBranch(Element.Inner);
-      end);
+class function TXml.ReduceAlternateContent(const Xml: string; const MaxNestingDepth: Integer): string;
+begin
+  const OutermostDepth = 1;
+  Result := ReduceAlternateContentLevel(Xml, MaxNestingDepth, OutermostDepth);
+end;
 
-    Elements := FindElements(Result, ElementAlternateContent);
-  end;
+class function TXml.ReduceAlternateContentLevel(const Xml: string; const MaxNestingDepth, Depth: Integer): string;
+begin
+  const Elements = FindElements(Xml, ElementAlternateContent);
+  const HasAlternateContent = (Length(Elements) > 0);
+  if not HasAlternateContent then
+    Exit(Xml);
+
+  const IsTooDeep = (Depth > MaxNestingDepth);
+  if IsTooDeep then
+    raise ENestingTooDeep.CreateFmt(AlternateContentTooDeepMessage, [MaxNestingDepth]);
+
+  Result := ReplaceElements(Xml, Elements,
+    function(Element: TXmlElement): string
+    begin
+      const Branch = TXml.SelectAlternateContentBranch(Element.Inner);
+      Result := TXml.ReduceAlternateContentLevel(Branch, MaxNestingDepth, Depth + 1);
+    end);
 end;
 
 end.
