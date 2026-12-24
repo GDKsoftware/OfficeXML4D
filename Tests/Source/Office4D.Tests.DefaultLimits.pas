@@ -4,6 +4,7 @@ interface
 
 uses
   System.SysUtils,
+  System.Classes,
   DUnitX.TestFramework,
   Office4D.Excel,
   Office4D.Package.ReadLimits;
@@ -63,13 +64,31 @@ type
     procedure WordLoadFromFile_LargeDocumentWithDefaultLimits_ReadsEveryParagraph;
 
     [Test]
-    procedure ExcelLoadFromFile_SheetsAtMaxSheetCount_ReadsEverySheet;
+    procedure WordLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
 
     [Test]
-    procedure ExcelLoadFromFile_SheetsAboveMaxSheetCount_RaisesTooManySheets;
+    procedure ExcelLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
 
     [Test]
-    procedure ExcelLoadFromFile_SheetsAboveMaxSheetCountWithUnlimited_ReadsEverySheet;
+    procedure PowerPointLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
+
+    [Test]
+    procedure GetSheetCountLimit_WithoutOwnCount_IsDefaultCount;
+
+    [Test]
+    procedure ExcelLoadFromFile_SheetsAtDefaultSheetCount_ReadsEverySheet;
+
+    [Test]
+    procedure ExcelLoadFromFile_SheetsAboveDefaultSheetCount_RaisesTooManySheets;
+
+    [Test]
+    procedure ExcelLoadFromFile_SheetsAboveDefaultSheetCountWithUnlimited_RaisesTooManySheets;
+
+    [Test]
+    procedure ExcelLoadFromFile_SheetsAboveDefaultWithRaisedSheetCount_ReadsEverySheet;
+
+    [Test]
+    procedure ExcelLoadFromFile_SheetsAboveOwnSheetCount_RaisesTooManySheets;
 
     [Test]
     procedure ExcelLoadFromFile_NegativeFontIndex_ReadsFirstFont;
@@ -96,7 +115,6 @@ uses
   System.IOUtils,
   Office4D.Errors,
   Office4D.Excel.Model,
-  Office4D.Excel.Reader,
   Office4D.PowerPoint,
   Office4D.Tests.PackageBuilder,
   Office4D.Word;
@@ -246,6 +264,7 @@ begin
   Assert.AreEqual(TPackageReadLimits.DefaultMaxPartSize, Limits.MaxPartSize);
   Assert.AreEqual(TPackageReadLimits.DefaultMaxPackageSize, Limits.MaxPackageSize);
   Assert.AreEqual(TPackageReadLimits.DefaultMaxNestingDepth, Limits.GetNestingDepthLimit);
+  Assert.AreEqual(TPackageReadLimits.DefaultMaxSheetCount, Limits.GetSheetCountLimit);
 end;
 
 procedure TDefaultReadLimitsTests.Default_Limits_AreNotUnlimited;
@@ -363,18 +382,85 @@ begin
   Assert.AreEqual(LargeParagraphCount, Document.ParagraphCount);
 end;
 
-procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAtMaxSheetCount_ReadsEverySheet;
+procedure TDefaultReadLimitsTests.WordLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
 begin
-  WriteWorkbookWithSheets(TExcelWorkbookReader.MaxSheetCount);
+  TTestPackage.WriteDocx(FFile, SmallBodyXml);
+  TTestPackage.OverwriteDeclaredSize(FFile, PartDocument, SizeAboveDefaultPart);
+  const Document = TWordDocumentFactory.CreateDocument;
+
+  const Stream = TFileStream.Create(FFile, fmOpenRead or fmShareDenyWrite);
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        Document.LoadFromStream(Stream);
+      end,
+      EPartTooLarge);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TDefaultReadLimitsTests.ExcelLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
+begin
+  TTestPackage.WriteXlsx(FFile, StyledCellXml);
+  TTestPackage.OverwriteDeclaredSize(FFile, PartSheet1, SizeAboveDefaultPart);
+  const Workbook = TExcelWorkbookFactory.Create;
+
+  const Stream = TFileStream.Create(FFile, fmOpenRead or fmShareDenyWrite);
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        Workbook.LoadFromStream(Stream);
+      end,
+      EPartTooLarge);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TDefaultReadLimitsTests.PowerPointLoadFromStream_PartAboveDefaultPartSize_RaisesPartTooLarge;
+begin
+  TTestPackage.WritePptx(FFile, SmallSlideXml);
+  TTestPackage.OverwriteDeclaredSize(FFile, PartSlide1, SizeAboveDefaultPart);
+  const Presentation = TPowerPointPresentationFactory.CreatePresentation;
+
+  const Stream = TFileStream.Create(FFile, fmOpenRead or fmShareDenyWrite);
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        Presentation.LoadFromStream(Stream);
+      end,
+      EPartTooLarge);
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure TDefaultReadLimitsTests.GetSheetCountLimit_WithoutOwnCount_IsDefaultCount;
+begin
+  var Limits := TPackageReadLimits.Default;
+  Limits.MaxSheetCount := NoLimit;
+
+  const SheetCountLimit = Limits.GetSheetCountLimit;
+
+  Assert.AreEqual(TPackageReadLimits.DefaultMaxSheetCount, SheetCountLimit);
+end;
+
+procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAtDefaultSheetCount_ReadsEverySheet;
+begin
+  WriteWorkbookWithSheets(TPackageReadLimits.DefaultMaxSheetCount);
 
   const Workbook = LoadWorkbook(TPackageReadLimits.Default);
 
-  Assert.AreEqual(TExcelWorkbookReader.MaxSheetCount, Workbook.SheetCount);
+  Assert.AreEqual(TPackageReadLimits.DefaultMaxSheetCount, Workbook.SheetCount);
 end;
 
-procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveMaxSheetCount_RaisesTooManySheets;
+procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveDefaultSheetCount_RaisesTooManySheets;
 begin
-  WriteWorkbookWithSheets(TExcelWorkbookReader.MaxSheetCount + 1);
+  WriteWorkbookWithSheets(TPackageReadLimits.DefaultMaxSheetCount + 1);
 
   Assert.WillRaise(
     procedure
@@ -384,14 +470,43 @@ begin
     ETooManySheets);
 end;
 
-procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveMaxSheetCountWithUnlimited_ReadsEverySheet;
+procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveDefaultSheetCountWithUnlimited_RaisesTooManySheets;
 begin
-  const SheetCount = TExcelWorkbookReader.MaxSheetCount + 1;
-  WriteWorkbookWithSheets(SheetCount);
+  WriteWorkbookWithSheets(TPackageReadLimits.DefaultMaxSheetCount + 1);
 
-  const Workbook = LoadWorkbook(TPackageReadLimits.Unlimited);
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadWorkbook(TPackageReadLimits.Unlimited);
+    end,
+    ETooManySheets);
+end;
+
+procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveDefaultWithRaisedSheetCount_ReadsEverySheet;
+begin
+  const SheetCount = TPackageReadLimits.DefaultMaxSheetCount + 1;
+  WriteWorkbookWithSheets(SheetCount);
+  var RaisedLimits := TPackageReadLimits.Default;
+  RaisedLimits.MaxSheetCount := SheetCount;
+
+  const Workbook = LoadWorkbook(RaisedLimits);
 
   Assert.AreEqual(SheetCount, Workbook.SheetCount);
+end;
+
+procedure TDefaultReadLimitsTests.ExcelLoadFromFile_SheetsAboveOwnSheetCount_RaisesTooManySheets;
+begin
+  const OwnSheetCount = 2;
+  WriteWorkbookWithSheets(OwnSheetCount + 1);
+  var OwnLimits := TPackageReadLimits.Default;
+  OwnLimits.MaxSheetCount := OwnSheetCount;
+
+  Assert.WillRaise(
+    procedure
+    begin
+      LoadWorkbook(OwnLimits);
+    end,
+    ETooManySheets);
 end;
 
 procedure TDefaultReadLimitsTests.ExcelLoadFromFile_NegativeFontIndex_ReadsFirstFont;

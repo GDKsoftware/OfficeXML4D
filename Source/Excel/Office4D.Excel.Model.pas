@@ -153,6 +153,7 @@ type
     // Ordered by FirstColumn and never overlapping; the lookups rely on both.
     FRanges: TList<TExcelColumnWidthRange>;
 
+    procedure SetWidthOnSheet(const FirstColumn, LastColumn: Integer; const Width: Double);
     function GetIndexOfFirstRangeEndingFrom(const Column: Integer): Integer;
     function GetCount: Integer;
   public
@@ -160,7 +161,8 @@ type
     destructor Destroy; override;
 
     /// Sets the width of FirstColumn up to and including LastColumn; an earlier
-    /// width of any of those columns is replaced.
+    /// width of any of those columns is replaced. The part of the range outside
+    /// the columns a worksheet has is left out.
     procedure SetWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
     function TryGetWidth(const Column: Integer; out Width: Double): Boolean;
 
@@ -200,11 +202,9 @@ type
     function GetUsedBounds: TExcelUsedBounds;
   public
     const
-      /// The last column and row a worksheet has.
+      /// The number of columns a worksheet has; its columns are 1 to MaxColumnCount.
       MaxColumnCount = 16384;
-      MaxRowCount    = 1048576;
 
-  public
     /// Address arithmetic, shared with whoever reads or writes cell references.
     class function ColumnLetterToNumber(const Column: string): Integer; static;
     class function ColumnNumberToLetters(const Column: Integer): string; static;
@@ -324,6 +324,10 @@ uses
   System.StrUtils,
   System.RegularExpressions,
   Office4D.Errors;
+
+const
+  FirstColumnNumber = 1;
+  LetterCount       = 26;
 
 { Formula reference rewriting for DeleteColumn / DeleteRow }
 
@@ -1039,10 +1043,17 @@ end;
 
 procedure TExcelColumnWidths.SetWidth(const FirstColumn, LastColumn: Integer; const Width: Double);
 begin
-  const IsEmptyRange = (LastColumn < FirstColumn);
+  const FirstOnSheet = Max(FirstColumn, FirstColumnNumber);
+  const LastOnSheet  = Min(LastColumn, TExcelSheet.MaxColumnCount);
+  const IsEmptyRange = (LastOnSheet < FirstOnSheet);
   if IsEmptyRange then
     Exit;
 
+  SetWidthOnSheet(FirstOnSheet, LastOnSheet, Width);
+end;
+
+procedure TExcelColumnWidths.SetWidthOnSheet(const FirstColumn, LastColumn: Integer; const Width: Double);
+begin
   const FirstTouched = GetIndexOfFirstRangeEndingFrom(FirstColumn);
   const Replacement  = TList<TExcelColumnWidthRange>.Create;
   try
@@ -1387,8 +1398,6 @@ end;
 
 class function TExcelSheet.ColumnLetterToNumber(const Column: string): Integer;
 begin
-  const LetterCount = 26;
-
   Result := 0;
   const UpperColumn = UpperCase(Column);
   for var CharIndex := 1 to Length(UpperColumn) do
@@ -1411,9 +1420,9 @@ begin
   var ColNum := Column;
   while ColNum > 0 do
   begin
-    const Remainder = (ColNum - 1) mod 26;
+    const Remainder = (ColNum - 1) mod LetterCount;
     Result := Chr(Ord('A') + Remainder) + Result;
-    ColNum := (ColNum - 1) div 26;
+    ColNum := (ColNum - 1) div LetterCount;
   end;
 end;
 

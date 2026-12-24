@@ -20,8 +20,8 @@ type
     FReadLimits: TPackageReadLimits;
     FBytesRead: Int64;
 
-    // Entry index by part name as GetPartKey spells it. The first entry of a
-    // name wins, as it did when every lookup walked the entries in order.
+    // Entry index by part name as GetPartKey spells it. Of entries with the
+    // same name the first one wins.
     FPartIndexes: TDictionary<string, Integer>;
 
     function NormalizePath(const PartName: string): string;
@@ -65,6 +65,7 @@ uses
 
 const
   ReadBufferSize         = 64 * 1024;
+  Zip64SizeMarker        = $FFFFFFFF;
   PackageNotOpenMessage  = 'Package is not open';
   PartNotFoundMessage    = 'Part not found in package: %s';
   PartTooLargeMessage    = 'Part %s exceeds the maximum part size of %d bytes';
@@ -244,6 +245,13 @@ end;
 procedure TOXMLPackage.CheckDeclaredSize(const PartIndex: Integer; const PartName: string);
 begin
   const CentralHeader = FZipFile.FileInfo[PartIndex];
+
+  // A zip64 entry keeps its size in an extra field and states this marker
+  // here. Its size is checked while it is unpacked, like every other part.
+  const IsSizeStatedElsewhere = (CentralHeader.UncompressedSize = Zip64SizeMarker);
+  if IsSizeStatedElsewhere then
+    Exit;
+
   const DeclaredSize: Int64 = CentralHeader.UncompressedSize;
   CheckPartSize(PartName, DeclaredSize);
 end;

@@ -95,7 +95,8 @@ begin
   if HoldsChildElements then
     Exit('');
 
-  Result := Value.Trim;
+  const DecodedValue = TXml.Unescape(Value);
+  Result := DecodedValue.Trim;
 end;
 
 // A property is looked up under the prefix the part binds to its namespace. A

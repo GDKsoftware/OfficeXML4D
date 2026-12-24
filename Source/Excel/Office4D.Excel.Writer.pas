@@ -92,6 +92,10 @@ const
   EncodedKeyFieldSeparator = '%7C';
   EncodedKeyFieldEscape    = '%25';
 
+  // Excel stores a width as a multiple of 1/256 of a character, which takes up
+  // to eight decimals.
+  ColumnWidthFormat        = '0.########';
+
   FontKeyFormat   = '%d|%d|%d|%s|%s|%d|%d';
   PlainFontKey    = '0|0|0|||0|0';
   BorderKeyFormat = '%d|%d|%d|%d|%d|%d|%d|%d';
@@ -375,7 +379,7 @@ begin
       SB.Append('<cols>');
       for var WidthRange in Sheet.ColumnWidths.ToArray do
       begin
-        const WidthStr = FormatFloat('0.##', WidthRange.Width, TFormatSettings.Invariant);
+        const WidthStr = FormatFloat(ColumnWidthFormat, WidthRange.Width, TFormatSettings.Invariant);
         SB.Append(Format('<col min="%d" max="%d" width="%s" customWidth="1"/>',
                          [WidthRange.FirstColumn, WidthRange.LastColumn, WidthStr]));
       end;
@@ -458,6 +462,7 @@ begin
           for var CellPair in RowCells[Row] do
           begin
             var Cell := CellPair.Value as TExcelCell;
+            const CellReference = TXml.Escape(CellPair.Key);
             const StyleIdx = GetCellStyleIndex(Cell, StyleMap);
             var StyleAttr := '';
             if StyleIdx > 0 then
@@ -475,14 +480,14 @@ begin
                   TypeAttr := ' t="' + CellTypeAttribute + '"';
                 CachedValue := '<v>' + CachedValueText(Cell) + '</v>';
               end;
-              SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + TypeAttr + '><f>' + TXml.Escape(Cell.GetFormula) + '</f>' + CachedValue + '</c>');
+              SB.Append('<c r="' + CellReference + '"' + StyleAttr + TypeAttr + '><f>' + TXml.Escape(Cell.GetFormula) + '</f>' + CachedValue + '</c>');
             end
             else
             case Cell.CellType of
               TCellType.Empty:
                 begin
                   if StyleIdx > 0 then
-                    SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + '/>');
+                    SB.Append('<c r="' + CellReference + '"' + StyleAttr + '/>');
                 end;
               TCellType.StringValue:
                 begin
@@ -491,28 +496,28 @@ begin
                   if Cell.GetAsString = '' then
                   begin
                     if StyleIdx > 0 then
-                      SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + '/>');
+                      SB.Append('<c r="' + CellReference + '"' + StyleAttr + '/>');
                   end
                   else
                   begin
                     const StrIdx = GetSharedStringIndex(Cell.GetAsString);
-                    SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + ' t="s"><v>' + IntToStr(StrIdx) + '</v></c>');
+                    SB.Append('<c r="' + CellReference + '"' + StyleAttr + ' t="s"><v>' + IntToStr(StrIdx) + '</v></c>');
                   end;
                 end;
               TCellType.Boolean:
                 begin
                   const BoolVal = IfThen(Cell.GetAsBoolean, CachedBooleanTrue, CachedBooleanFalse);
-                  SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + ' t="b"><v>' + BoolVal + '</v></c>');
+                  SB.Append('<c r="' + CellReference + '"' + StyleAttr + ' t="b"><v>' + BoolVal + '</v></c>');
                 end;
               TCellType.Number:
                 begin
                   const FloatVal = FormatFloat('0.##############', Cell.GetAsFloat, TFormatSettings.Invariant);
-                  SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + '><v>' + FloatVal + '</v></c>');
+                  SB.Append('<c r="' + CellReference + '"' + StyleAttr + '><v>' + FloatVal + '</v></c>');
                 end;
               TCellType.DateTime:
                 begin
                   const FloatVal = FormatFloat('0.##############', Cell.GetAsFloat, TFormatSettings.Invariant);
-                  SB.Append('<c r="' + CellPair.Key + '"' + StyleAttr + '><v>' + FloatVal + '</v></c>');
+                  SB.Append('<c r="' + CellReference + '"' + StyleAttr + '><v>' + FloatVal + '</v></c>');
                 end;
             end;
           end;
@@ -595,7 +600,7 @@ begin
     SB.Append('<authors><author>Author</author></authors>');
     SB.Append('<commentList>');
     for var NotePair in Sheet.Notes do
-      SB.Append('<comment ref="' + NotePair.Key + '" authorId="0"><text><r><t>' +
+      SB.Append('<comment ref="' + TXml.Escape(NotePair.Key) + '" authorId="0"><text><r><t>' +
         TXml.Escape(NotePair.Value) + '</t></r></text></comment>');
     SB.Append('</commentList>');
     SB.Append('</comments>');
@@ -974,7 +979,7 @@ begin
     SB.Append('<border/>');
     for var BorderKey in BorderKeys do
     begin
-      const BorderParts = BorderKey.Split(['|']);
+      const BorderParts = BorderKey.Split([KeyFieldSeparator]);
       const TopStyle    = TExcelBorderStyle(StrToIntDef(BorderParts[0], 0));
       const TopColor    = StrToIntDef(BorderParts[1], 0);
       const RightStyle  = TExcelBorderStyle(StrToIntDef(BorderParts[2], 0));

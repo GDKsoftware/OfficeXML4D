@@ -17,6 +17,7 @@ type
       DefaultMaxPackageSize: Int64 = Int64(2) * 1024 * 1024 * 1024;
 
       DefaultMaxNestingDepth = 64;
+      DefaultMaxSheetCount   = 10000;
 
   public
     /// Uncompressed bytes of one part; 0 means no limit.
@@ -28,20 +29,28 @@ type
 
     /// <summary>
     /// How many levels deep a paragraph may sit inside other paragraphs, or an
-    /// mc:AlternateContent inside others. Unlike the size limits this one cannot
-    /// be switched off: 0 selects DefaultMaxNestingDepth.
+    /// mc:AlternateContent inside others. 0 selects DefaultMaxNestingDepth, so
+    /// there is always a depth limit. Readers descend one call per level: a
+    /// depth far above the default trades that protection for stack space.
     /// </summary>
     MaxNestingDepth: Integer;
+
+    /// <summary>
+    /// How many sheets a workbook may hold. 0 selects DefaultMaxSheetCount, so
+    /// there is always a sheet limit; set a higher number to read more sheets.
+    /// </summary>
+    MaxSheetCount: Integer;
 
     class function Create(const MaxPartSize, MaxPackageSize: Int64): TPackageReadLimits; overload; static;
     class function Create(const MaxPartSize, MaxPackageSize: Int64; const MaxNestingDepth: Integer): TPackageReadLimits; overload; static;
 
-    /// The limits a reader starts with: DefaultMaxPartSize, DefaultMaxPackageSize
-    /// and DefaultMaxNestingDepth.
+    /// The limits a reader starts with: DefaultMaxPartSize, DefaultMaxPackageSize,
+    /// DefaultMaxNestingDepth and DefaultMaxSheetCount.
     class function Default: TPackageReadLimits; static;
 
     /// No limit on sizes, for documents from a trusted source that are larger
-    /// than Default allows. The nesting depth keeps its default.
+    /// than Default allows. The nesting depth and the sheet count keep their
+    /// defaults.
     class function Unlimited: TPackageReadLimits; static;
 
     function IsUnlimited: Boolean;
@@ -49,6 +58,7 @@ type
     function IsPackageSizeAllowed(const PackageSize: Int64): Boolean;
 
     function GetNestingDepthLimit: Integer;
+    function GetSheetCountLimit: Integer;
   end;
 
 implementation
@@ -66,6 +76,7 @@ begin
   Result.MaxPartSize     := MaxPartSize;
   Result.MaxPackageSize  := MaxPackageSize;
   Result.MaxNestingDepth := MaxNestingDepth;
+  Result.MaxSheetCount   := DefaultMaxSheetCount;
 end;
 
 class function TPackageReadLimits.Default: TPackageReadLimits;
@@ -104,6 +115,15 @@ begin
     Result := MaxNestingDepth
   else
     Result := DefaultMaxNestingDepth;
+end;
+
+function TPackageReadLimits.GetSheetCountLimit: Integer;
+begin
+  const HasOwnCount = (MaxSheetCount > 0);
+  if HasOwnCount then
+    Result := MaxSheetCount
+  else
+    Result := DefaultMaxSheetCount;
 end;
 
 end.
