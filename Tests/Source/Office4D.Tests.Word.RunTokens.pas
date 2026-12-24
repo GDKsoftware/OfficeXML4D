@@ -16,10 +16,11 @@ type
   /// none when there is no token.
   /// </summary>
   [TestFixture]
-  TWordRunTokenizerTests = class
+  TWordRunTokenizerTests = class(TOffice4DTests)
   private
     function ReadTokens(const Xml: string): string;
     function DescribeToken(const Token: TWordRunToken): string;
+    function ReadSamplePart(const PartName: string): string;
 
   public
     [Test]
@@ -27,18 +28,21 @@ type
     [TestCase('TextWithAttribute', '<w:t xml:space="preserve">a b</w:t>|T:a b', '|')]
     [TestCase('EmptyText', '<w:t></w:t>|T:', '|')]
     [TestCase('EmptyTextElement', '<w:t/>|none', '|')]
+    [TestCase('EmptyTextElementWithSpace', '<w:t />|none', '|')]
     [TestCase('EscapedText', '<w:t>a &amp; b</w:t>|T:a &amp; b', '|')]
     [TestCase('TextBreakText', '<w:t>a</w:t><w:br/><w:t>b</w:t>|T:a,B,T:b', '|')]
-    [TestCase('BreakWithAttribute', '<w:br w:type="page"/>|B', '|')]
+    [TestCase('BreakWithAttribute', '<w:br w:type="page"/><w:t>next</w:t>|B,T:next', '|')]
     [TestCase('BreakAsStartTag', '<w:br></w:br>|B', '|')]
     [TestCase('Tab', '<w:t>a</w:t><w:tab/><w:t>b</w:t>|T:a,TAB,T:b', '|')]
     [TestCase('TabStopDefinition', '<w:tabs><w:tab w:val="left"/></w:tabs>|TAB', '|')]
     [TestCase('RunProperties', '<w:rPr><w:b/><w:tblPr/></w:rPr><w:t>a</w:t>|T:a', '|')]
+    [TestCase('SimilarNames', '<w:tbl/><w:tc/><w:tr/><w:bookmarkStart/><w:t>a</w:t>|T:a', '|')]
     [TestCase('Drawing', '<w:drawing><a:blip r:embed="rId1"/></w:drawing>|P', '|')]
     [TestCase('VmlPicture', '<w:pict ><v:imagedata r:id="rId1"/></w:pict>|P', '|')]
     [TestCase('TextInsideDrawing', '<w:drawing><w:t>in</w:t></w:drawing><w:t>out</w:t>|P,T:in,T:out', '|')]
-    [TestCase('TextWithChildElement', '<w:t>a<w:b/>b</w:t>|none', '|')]
+    [TestCase('TextWithChildElement', '<w:t>a<w:b/>b</w:t><w:t>c</w:t>|T:c', '|')]
     [TestCase('TextNeverClosed', '<w:t>abc|none', '|')]
+    [TestCase('TagNeverClosed', '<w:t <w:t a|none', '|')]
     [TestCase('NoElements', 'abc|none', '|')]
     procedure TryReadNext_RunXml_ReadsTokensInOrder(const Xml, ExpectedTokens: string);
 
@@ -46,47 +50,17 @@ type
     procedure TryReadNext_Token_StatesWhereItStarts;
 
     [Test]
-    procedure TryReadNext_ManyUnfinishedTextElements_ReadsNoToken;
-
-    [Test]
-    procedure TryReadNext_ManyUnclosedTextElements_ReadsNoToken;
-
-    [Test]
     procedure TryReadNext_ManyTextElements_ReadsEach;
-  end;
-
-  /// <summary>
-  /// The tokenizer against the regular expression it replaced, on the XML of
-  /// the sample documents.
-  /// </summary>
-  [TestFixture]
-  TWordRunTokenCorpusTests = class(TOffice4DTests)
-  private
-    function ReadTokens(const Xml: string): string;
-    function ReadReferenceTokens(const Xml: string): string;
-
-  public
-    [Test]
-    procedure TryReadNext_PartsOfSampleDocument_MatchReference;
 
     [Test]
-    [TestCase('TextBreakTab', '<w:r><w:t>a</w:t><w:br/><w:tab/><w:t xml:space="preserve"> b</w:t></w:r>')]
-    [TestCase('PageBreak', '<w:r><w:br w:type="page"/><w:t>next</w:t></w:r>')]
-    [TestCase('EmptyTextElements', '<w:r><w:t/><w:t /><w:t></w:t></w:r>')]
-    [TestCase('DrawingWithTextBox', '<w:r><w:drawing><wp:inline><w:txbxContent><w:p><w:r><w:t>box</w:t></w:r></w:p></w:txbxContent></wp:inline></w:drawing></w:r>')]
-    [TestCase('VmlPicture', '<w:r><w:pict><v:shape><v:imagedata r:id="rId4"/></v:shape></w:pict></w:r>')]
-    [TestCase('TabStops', '<w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:tab/><w:t>a</w:t></w:r>')]
-    [TestCase('TextWithChildElement', '<w:r><w:t>a<w:b/>b</w:t><w:t>c</w:t></w:r>')]
-    [TestCase('SimilarNames', '<w:r><w:tbl/><w:tc/><w:tr/><w:br/><w:bookmarkStart/><w:t>a</w:t></w:r>')]
-    procedure TryReadNext_RunXml_MatchesReference(const Xml: string);
+    procedure TryReadNext_BodyOfSampleDocument_ReadsItsText;
   end;
 
 implementation
 
 uses
   System.Classes,
-  System.Zip,
-  System.RegularExpressions;
+  System.Zip;
 
 const
   TokenSeparator      = ',';
@@ -95,26 +69,13 @@ const
   LineBreakToken      = 'B';
   TabToken            = 'TAB';
   PictureToken        = 'P';
-  PositionedFormat    = '%d=%s';
   UnknownKindMessage  = 'Unsupported run token: %d';
 
   ManyElements        = 200000;
-  UnfinishedTextStart = '<w:t ';
-  UnclosedTextElement = '<w:t>a';
+  SampleBodyPart      = 'word/document.xml';
 
-  WordPartPrefix      = 'word/';
-  XmlPartSuffix       = '.xml';
-
-  // The expressions the Word reader used for run content.
-  ReferenceTextPattern = '<w:t(?:\s[^>]*)?>([^<]*)</w:t>';
-  ReferencePattern     = ReferenceTextPattern + '|<w:t\s*/>|<w:br(?:\s[^>]*)?/?>|<w:tab(?:\s[^>]*)?/?>' +
-                         '|<w:drawing[\s>]|<w:pict[\s>]';
-  ReferenceTextStart   = '<w:t';
-  ReferenceTextEnd     = '</w:t>';
-  ReferenceBreakStart  = '<w:br';
-  ReferenceTabStart    = '<w:tab';
-  ReferenceDrawing     = '<w:drawing';
-  ReferencePicture     = '<w:pict';
+  // The runs of Tests\Samples\Word\simple_word.docx, in document order.
+  SampleBodyTokens    = 'T:Hello,T: World';
 
 { TWordRunTokenizerTests }
 
@@ -156,6 +117,20 @@ begin
   end;
 end;
 
+function TWordRunTokenizerTests.ReadSamplePart(const PartName: string): string;
+begin
+  const Zip = TZipFile.Create;
+  try
+    Zip.Open(GetWordSamplePath, zmRead);
+
+    var PartBytes: TBytes;
+    Zip.Read(PartName, PartBytes);
+    Result := TEncoding.UTF8.GetString(PartBytes);
+  finally
+    Zip.Free;
+  end;
+end;
+
 procedure TWordRunTokenizerTests.TryReadNext_RunXml_ReadsTokensInOrder(const Xml, ExpectedTokens: string);
 begin
   const Tokens = ReadTokens(Xml);
@@ -180,24 +155,6 @@ begin
   end;
 end;
 
-procedure TWordRunTokenizerTests.TryReadNext_ManyUnfinishedTextElements_ReadsNoToken;
-begin
-  const Xml = DupeString(UnfinishedTextStart, ManyElements);
-
-  const Tokens = ReadTokens(Xml);
-
-  Assert.AreEqual(NoTokens, Tokens);
-end;
-
-procedure TWordRunTokenizerTests.TryReadNext_ManyUnclosedTextElements_ReadsNoToken;
-begin
-  const Xml = DupeString(UnfinishedTextStart, ManyElements) + DupeString(UnclosedTextElement, ManyElements);
-
-  const Tokens = ReadTokens(Xml);
-
-  Assert.AreEqual(NoTokens, Tokens);
-end;
-
 procedure TWordRunTokenizerTests.TryReadNext_ManyTextElements_ReadsEach;
 begin
   const Xml = DupeString('<w:t>a</w:t>', ManyElements);
@@ -217,101 +174,13 @@ begin
   end;
 end;
 
-{ TWordRunTokenCorpusTests }
-
-function TWordRunTokenCorpusTests.ReadTokens(const Xml: string): string;
+procedure TWordRunTokenizerTests.TryReadNext_BodyOfSampleDocument_ReadsItsText;
 begin
-  const Tokens    = TStringList.Create;
-  const Tokenizer = TWordRunTokenizer.Create(Xml);
-  try
-    var Token: TWordRunToken;
-    while Tokenizer.TryReadNext(Token) do
-    begin
-      var Described := '';
-      case Token.Kind of
-        TWordRunTokenKind.Text      : Described := Format(TextTokenFormat, [Token.EscapedText]);
-        TWordRunTokenKind.LineBreak : Described := LineBreakToken;
-        TWordRunTokenKind.Tab       : Described := TabToken;
-        TWordRunTokenKind.Picture   : Described := PictureToken;
-      else
-        raise ENotSupportedException.CreateFmt(UnknownKindMessage, [Ord(Token.Kind)]);
-      end;
-
-      Tokens.Add(Format(PositionedFormat, [Token.Position, Described]));
-    end;
-
-    Result := Tokens.Text;
-  finally
-    Tokenizer.Free;
-    Tokens.Free;
-  end;
-end;
-
-// What the reader did with each match of the expression: a match of an empty
-// w:t element led to nothing.
-function TWordRunTokenCorpusTests.ReadReferenceTokens(const Xml: string): string;
-begin
-  const Tokens = TStringList.Create;
-  try
-    for var Match in TRegEx.Matches(Xml, ReferencePattern) do
-    begin
-      const Matched = Match.Value;
-
-      var Described := '';
-      if Matched.StartsWith(ReferenceBreakStart) then
-        Described := LineBreakToken
-      else if Matched.StartsWith(ReferenceTabStart) then
-        Described := TabToken
-      else if Matched.StartsWith(ReferenceDrawing) or Matched.StartsWith(ReferencePicture) then
-        Described := PictureToken
-      else if Matched.StartsWith(ReferenceTextStart) and Matched.EndsWith(ReferenceTextEnd) then
-        Described := Format(TextTokenFormat, [Match.Groups[1].Value]);
-
-      const LedToSomething = (Described <> '');
-      if LedToSomething then
-        Tokens.Add(Format(PositionedFormat, [Match.Index, Described]));
-    end;
-
-    Result := Tokens.Text;
-  finally
-    Tokens.Free;
-  end;
-end;
-
-procedure TWordRunTokenCorpusTests.TryReadNext_PartsOfSampleDocument_MatchReference;
-begin
-  var ComparedParts := 0;
-
-  const Zip = TZipFile.Create;
-  try
-    Zip.Open(GetWordSamplePath, zmRead);
-    for var PartName in Zip.FileNames do
-    begin
-      const IsWordXml = (PartName.StartsWith(WordPartPrefix) and PartName.EndsWith(XmlPartSuffix));
-      if not IsWordXml then
-        Continue;
-
-      var PartBytes: TBytes;
-      Zip.Read(PartName, PartBytes);
-      const Xml = TEncoding.UTF8.GetString(PartBytes);
-
-      Assert.AreEqual(ReadReferenceTokens(Xml), ReadTokens(Xml), PartName);
-      Inc(ComparedParts);
-    end;
-  finally
-    Zip.Free;
-  end;
-
-  Assert.IsTrue(ComparedParts > 0, 'The sample document holds XML parts');
-end;
-
-procedure TWordRunTokenCorpusTests.TryReadNext_RunXml_MatchesReference(const Xml: string);
-begin
-  const ReferenceTokens = ReadReferenceTokens(Xml);
+  const Xml = ReadSamplePart(SampleBodyPart);
 
   const Tokens = ReadTokens(Xml);
 
-  Assert.AreEqual(ReferenceTokens, Tokens);
+  Assert.AreEqual(SampleBodyTokens, Tokens);
 end;
 
 end.

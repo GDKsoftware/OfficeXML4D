@@ -114,11 +114,6 @@ type
     function SheetPartPath(const Rels: TRelationships; const SheetIndex: Integer): string;
     procedure ReadSheetComments(const Package: TOXMLPackage; const Sheet: TExcelSheet; const SheetPath: string);
   public
-    const
-      /// The most sheets a workbook may hold; more raises ETooManySheets, unless
-      /// the read limits of the package are TPackageReadLimits.Unlimited.
-      MaxSheetCount = 10000;
-
     constructor Create(const Content: TExcelWorkbookContent);
     destructor Destroy; override;
 
@@ -141,6 +136,8 @@ const
 
   TooManySheetsMessage = 'The workbook holds more than %d sheets';
 
+  FirstRowOrColumn = 1;
+
   GeneralFormatCode   = 'General';
   SectionSeparator    = ';';
   LiteralDelimiter    = '"';
@@ -149,8 +146,6 @@ const
   NoDelimiter         = #0;
   MeridiemPlaceholder = 'AM/PM';
   DateFormatLetters: array[0..7] of Char = ('y', 'd', 'h', 's', 'Y', 'D', 'H', 'S');
-
-  FirstColumnNumber = 1;
 
   // Default OOXML indexed colour palette (indices 0-63). Indices 0-7 are redundant
   // copies of 8-15. Only non-zero colours are listed; everything else maps to 0.
@@ -206,9 +201,9 @@ end;
 
 procedure TExcelWorkbookReader.CheckSheetCount(const SheetCount: Integer);
 begin
-  const IsLimited = not FPackage.ReadLimits.IsUnlimited;
-  const IsTooMany = (SheetCount > MaxSheetCount);
-  if IsLimited and IsTooMany then
+  const MaxSheetCount = FPackage.ReadLimits.GetSheetCountLimit;
+  const IsTooMany     = (SheetCount > MaxSheetCount);
+  if IsTooMany then
     raise ETooManySheets.CreateFmt(TooManySheetsMessage, [MaxSheetCount]);
 end;
 
@@ -651,6 +646,10 @@ end;
 // next ClosingDelimiter. An opening delimiter that is never closed stays.
 function TExcelWorkbookReader.RemoveDelimitedText(const Text: string; const OpeningDelimiter, ClosingDelimiter: Char): string;
 begin
+  const IsEmptyText = (Text = '');
+  if IsEmptyText then
+    Exit('');
+
   const Builder = TStringBuilder.Create(Length(Text));
   try
     var KeptFrom := 1;
@@ -802,15 +801,17 @@ begin
       if (not RowAbs) and (RowDelta <> 0) then
       begin
         const OldRow = StrToIntDef(RowPart, 0);
-        if OldRow > 0 then
-          NewRowPart := IntToStr(Int64(OldRow) + RowDelta);
+        const NewRow = Int64(OldRow) + RowDelta;
+        const IsRowNumber = ((OldRow > 0) and (NewRow >= FirstRowOrColumn));
+        if IsRowNumber then
+          NewRowPart := IntToStr(NewRow);
       end;
 
       if (not ColAbs) and (ColDelta <> 0) then
       begin
         const OldColumn = TExcelSheet.ColumnLetterToNumber(ColPart);
         const NewColumn = Int64(OldColumn) + ColDelta;
-        const IsColumnNumber = (NewColumn <= MaxInt);
+        const IsColumnNumber = ((NewColumn >= FirstRowOrColumn) and (NewColumn <= MaxInt));
         if IsColumnNumber then
           NewColPart := TExcelSheet.ColumnNumberToLetters(Integer(NewColumn));
       end;
@@ -945,10 +946,8 @@ begin
     if not HasCustomWidth then
       Continue;
 
-    // A worksheet has no columns outside 1 to MaxColumnCount, so a range that
-    // reaches beyond them is cut back to the columns that exist.
-    const FirstColumn = Max(StrToIntDef(Column.Attribute('min'), 0), FirstColumnNumber);
-    const LastColumn  = Min(StrToIntDef(Column.Attribute('max'), 0), TExcelSheet.MaxColumnCount);
+    const FirstColumn = StrToIntDef(Column.Attribute('min'), 0);
+    const LastColumn  = StrToIntDef(Column.Attribute('max'), 0);
     Sheet.SetColumnRangeWidth(FirstColumn, LastColumn, Width);
   end;
 end;

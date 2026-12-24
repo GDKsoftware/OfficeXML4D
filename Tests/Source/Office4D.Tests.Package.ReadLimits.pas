@@ -11,6 +11,12 @@ uses
   Office4D.Package.ReadLimits,
   Office4D.Tests.PackageBuilder;
 
+// The zip64 tests run on compilers whose RTL reads zip64 archives in every
+// update: Delphi 12 and later.
+{$IF CompilerVersion >= 36.0}
+  {$DEFINE ZIP64_READABLE}
+{$IFEND}
+
 type
   [TestFixture]
   TPackageReadLimitsTests = class
@@ -50,6 +56,14 @@ type
 
     [Test]
     procedure GetPartBytes_UnderstatedTotalAboveMaxPackageSize_RaisesPackageTooLarge;
+
+    {$IFDEF ZIP64_READABLE}
+    [Test]
+    procedure GetPartBytes_Zip64PartWithDefaultLimits_ReturnsWholePart;
+
+    [Test]
+    procedure GetPartBytes_Zip64PartAboveMaxPartSize_RaisesPartTooLarge;
+    {$ENDIF}
 
     [Test]
     procedure Open_AfterReadingParts_StartsNewTotal;
@@ -182,6 +196,33 @@ begin
 
   Assert.WillRaise(ReadBothParts, EPackageTooLarge);
 end;
+
+{$IFDEF ZIP64_READABLE}
+procedure TPackageReadLimitsTests.GetPartBytes_Zip64PartWithDefaultLimits_ReturnsWholePart;
+begin
+  const PartText = StringOfChar(FillCharacter, PartLength);
+  TTestPackage.WriteZip64Part(FTempFile, TTestPart.Create(FirstPartName, PartText));
+  FPackage.Open(FTempFile);
+
+  const PartBytes = FPackage.GetPartBytes(FirstPartName);
+
+  Assert.AreEqual(PartText, TEncoding.UTF8.GetString(PartBytes));
+end;
+
+procedure TPackageReadLimitsTests.GetPartBytes_Zip64PartAboveMaxPartSize_RaisesPartTooLarge;
+begin
+  const PartText = StringOfChar(FillCharacter, PartLength);
+  TTestPackage.WriteZip64Part(FTempFile, TTestPart.Create(FirstPartName, PartText));
+  OpenWithLimits(MaxPartBelowPart, NoLimit);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      FPackage.GetPartBytes(FirstPartName);
+    end,
+    EPartTooLarge);
+end;
+{$ENDIF}
 
 procedure TPackageReadLimitsTests.Open_AfterReadingParts_StartsNewTotal;
 begin

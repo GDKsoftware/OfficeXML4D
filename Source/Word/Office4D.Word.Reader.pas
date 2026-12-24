@@ -4,7 +4,6 @@ interface
 
 uses
   System.Generics.Collections,
-  System.RegularExpressions,
   Office4D.Word,
   Office4D.Package,
   Office4D.Word.Model,
@@ -65,6 +64,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.RegularExpressions,
   Office4D.Errors,
   Office4D.Metadata,
   Office4D.Types,

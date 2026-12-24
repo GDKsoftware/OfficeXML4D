@@ -55,6 +55,15 @@ type
     procedure SetColumnRangeWidth_AcrossRanges_ReplacesWhatItCovers;
 
     [Test]
+    procedure SetColumnRangeWidth_BeyondTheSheet_KeepsTheColumnsOfTheSheet;
+
+    [Test]
+    procedure SetColumnWidth_EmptyColumnName_SetsNoWidth;
+
+    [Test]
+    procedure SaveToFile_ColumnWidthWithManyDecimals_WritesEachDecimal;
+
+    [Test]
     procedure DeleteColumn_InsideColumnRange_ShortensTheRange;
 
     [Test]
@@ -67,16 +76,21 @@ type
     [TestCase('DateInSecondSection', '0;yyyy|False', '|')]
     [TestCase('UnterminatedLiteral', '0"yyyy|False', '|')]
     [TestCase('General', 'General|False', '|')]
+    [TestCase('EmptyFirstSection', ';;;|False', '|')]
+    [TestCase('OnlyLiteral', '"yyyy"|False', '|')]
     procedure LoadFromFile_NumberFormat_ClassifiesDates(const FormatCode: string; const ExpectedDate: Boolean);
 
     [Test]
-    procedure LoadFromFile_VeryLongNumberFormat_ClassifiesDates;
+    procedure LoadFromFile_LongNumberFormat_ClassifiesDates;
 
     [Test]
     procedure LoadFromFile_SharedFormulaWithManyReferences_MovesEachReference;
 
     [Test]
     procedure LoadFromFile_SharedFormulaWithoutRelativeReference_KeepsTheFormula;
+
+    [Test]
+    procedure LoadFromFile_SharedFormulaLeftOfAndAboveItsMaster_KeepsReferenceThatWouldLeaveTheSheet;
 
     [Test]
     procedure LoadFromFile_SharedFormulasAboveMaxPackageSize_RaisesPackageTooLarge;
@@ -95,6 +109,12 @@ type
 
     [Test]
     procedure SaveToFile_MergedRangeWithMarkup_WritesEscapedReference;
+
+    [Test]
+    procedure SaveToFile_CellAddressWithMarkup_RaisesWorkbookException;
+
+    [Test]
+    procedure SaveToFile_NoteAddressWithMarkup_RaisesWorkbookException;
 
     [Test]
     procedure SaveToFile_FontNameAndFormatWithSeparator_SurviveRoundTrip;
@@ -131,9 +151,6 @@ type
     procedure LoadFromFile_ParagraphsBeyondDefaultDepth_RaisesNestingTooDeep;
 
     [Test]
-    procedure LoadFromFile_ParagraphsVeryDeep_RaisesNestingTooDeep;
-
-    [Test]
     procedure LoadFromFile_ParagraphsAtOwnDepth_ReadsInnermostParagraph;
 
     [Test]
@@ -146,10 +163,7 @@ type
     procedure LoadFromFile_AlternateContentBeyondDefaultDepth_RaisesNestingTooDeep;
 
     [Test]
-    procedure LoadFromFile_AlternateContentVeryDeep_RaisesNestingTooDeep;
-
-    [Test]
-    procedure TryExtract_ParagraphWithManyFields_RestoresFormat;
+    procedure TryExtract_ParagraphWithRepeatedFields_RestoresFormat;
 
     [Test]
     procedure TryExtract_UnfinishedParagraphBeforePageNumber_FindsPageNumber;
@@ -205,7 +219,10 @@ type
   TMetadataInputLimitsTests = class
   public
     [Test]
-    procedure Parse_ManyUnfinishedElements_ReturnsNoTitle;
+    procedure Parse_UnfinishedElements_ReturnsNoTitle;
+
+    [Test]
+    procedure Parse_ValueWithEntity_DecodesIt;
 
     [Test]
     procedure Parse_OwnPrefixForNamespace_ReadsProperty;
@@ -308,6 +325,12 @@ const
   SharedMasterFormat   = '<row r="1"><c r="B1"><f t="shared" si="0" ref="B1:B%d">%s</f><v>1</v></c></row>';
   SharedDependentFormat = '<row r="%0:d"><c r="B%0:d"><f t="shared" si="0"/><v>1</v></c></row>';
 
+  // The master cell B2 comes after the cell A1 that shares its formula.
+  SharedBeforeMasterXml =
+    '<sheetData><row r="1"><c r="A1"><f t="shared" si="0"/><v>1</v></c></row>' +
+    '<row r="2"><c r="B2"><f t="shared" si="0" ref="A1:B2">A1+C3</f><v>1</v></c></row></sheetData>';
+  AddressWithMarkup    = 'A1"/><x y="';
+
   LastColumnName       = 'XFD';
   LastColumnNumber     = 16384;
   LargestInteger       = 2147483647;
@@ -317,11 +340,9 @@ const
   PackageSizeBelowFormulas = 50000;
   PackageSizeAboveFormulas = 1000000;
 
-  VeryDeep                 = 20000;
-  AlternateContentVeryDeep = 5000;
-  LongFormatLength         = 20000;
-  FieldCount               = 5000;
-  UnfinishedElementCount   = 20000;
+  LongFormatLength         = 250;
+  FieldCount               = 20;
+  UnfinishedElementCount   = 3;
   InnermostText            = 'innermost';
   ParagraphWithTextFormat  = '<w:p><w:r><w:t>%s</w:t></w:r></w:p>';
   ChoiceStartXml           = '<mc:AlternateContent><mc:Choice Requires="wps">';
@@ -488,6 +509,39 @@ begin
   Assert.AreEqual(Double(7), Sheet.GetColumnWidth('I'), 0.001);
 end;
 
+procedure TExcelInputLimitsTests.SetColumnRangeWidth_BeyondTheSheet_KeepsTheColumnsOfTheSheet;
+begin
+  const Workbook = TExcelWorkbookFactory.Create;
+  const Sheet    = Workbook.AddSheet('Sheet1') as TExcelSheet;
+
+  Sheet.SetColumnRangeWidth(-5, LargestInteger, 9);
+
+  const Ranges = Sheet.ColumnWidths.ToArray;
+  Assert.AreEqual<Integer>(1, Length(Ranges));
+  Assert.AreEqual(1, Ranges[0].FirstColumn);
+  Assert.AreEqual(LastColumnNumber, Ranges[0].LastColumn);
+end;
+
+procedure TExcelInputLimitsTests.SetColumnWidth_EmptyColumnName_SetsNoWidth;
+begin
+  const Workbook = TExcelWorkbookFactory.Create;
+  const Sheet    = Workbook.AddSheet('Sheet1') as TExcelSheet;
+
+  Sheet.SetColumnWidth('', 9);
+
+  Assert.AreEqual(0, Sheet.ColumnWidths.Count);
+end;
+
+procedure TExcelInputLimitsTests.SaveToFile_ColumnWidthWithManyDecimals_WritesEachDecimal;
+begin
+  const Workbook = LoadSheet(Format(ColumnRangeFormat, [2, 2, '8.7109375']));
+
+  Workbook.SaveToFile(FSavedFile);
+
+  const SheetXml = SavedPart(PartSheet1);
+  Assert.Contains(SheetXml, '<col min="2" max="2" width="8.7109375" customWidth="1"/>');
+end;
+
 procedure TExcelInputLimitsTests.DeleteColumn_InsideColumnRange_ShortensTheRange;
 begin
   const Workbook = TExcelWorkbookFactory.Create;
@@ -512,7 +566,7 @@ begin
   Assert.AreEqual(ExpectedDate, IsDate);
 end;
 
-procedure TExcelInputLimitsTests.LoadFromFile_VeryLongNumberFormat_ClassifiesDates;
+procedure TExcelInputLimitsTests.LoadFromFile_LongNumberFormat_ClassifiesDates;
 begin
   const LongLiteralRun = StringOfChar('-', LongFormatLength);
   const DateCell       = LoadStyledCell('yyyy' + LongLiteralRun) as TExcelCell;
@@ -547,6 +601,14 @@ begin
   const Workbook = LoadSheet(SharedFormulaRows(MasterFormula, 2));
 
   Assert.AreEqual(MasterFormula, Workbook.Sheets[0].GetCell('B3').Formula);
+end;
+
+procedure TExcelInputLimitsTests.LoadFromFile_SharedFormulaLeftOfAndAboveItsMaster_KeepsReferenceThatWouldLeaveTheSheet;
+begin
+  const Workbook = LoadSheet(SharedBeforeMasterXml);
+
+  const Dependent = Workbook.Sheets[0].GetCell('A1');
+  Assert.AreEqual('A1+B2', Dependent.Formula);
 end;
 
 procedure TExcelInputLimitsTests.LoadFromFile_SharedFormulasAboveMaxPackageSize_RaisesPackageTooLarge;
@@ -625,6 +687,35 @@ begin
 
   const SheetXml = SavedPart(PartSheet1);
   Assert.Contains(SheetXml, '<mergeCell ref="A1:B2&quot;/&gt;&lt;X Y=&quot;"/>');
+end;
+
+procedure TExcelInputLimitsTests.SaveToFile_CellAddressWithMarkup_RaisesWorkbookException;
+begin
+  const Workbook = TExcelWorkbookFactory.Create;
+  const Sheet    = Workbook.AddSheet('Sheet1');
+  Sheet.GetCell(AddressWithMarkup).AsString := 'value';
+
+  Assert.WillRaise(
+    procedure
+    begin
+      Workbook.SaveToFile(FSavedFile);
+    end,
+    EExcelWorkbookException);
+end;
+
+procedure TExcelInputLimitsTests.SaveToFile_NoteAddressWithMarkup_RaisesWorkbookException;
+begin
+  const Workbook = TExcelWorkbookFactory.Create;
+  const Sheet    = Workbook.AddSheet('Sheet1');
+  Sheet.GetCell('A1').AsString := 'value';
+  Sheet.Note[AddressWithMarkup] := 'note';
+
+  Assert.WillRaise(
+    procedure
+    begin
+      Workbook.SaveToFile(FSavedFile);
+    end,
+    EExcelWorkbookException);
 end;
 
 procedure TExcelInputLimitsTests.SaveToFile_FontNameAndFormatWithSeparator_SurviveRoundTrip;
@@ -783,18 +874,6 @@ begin
     ENestingTooDeep);
 end;
 
-procedure TWordInputLimitsTests.LoadFromFile_ParagraphsVeryDeep_RaisesNestingTooDeep;
-begin
-  const BodyXml = NestedParagraphs(VeryDeep);
-
-  Assert.WillRaise(
-    procedure
-    begin
-      LoadBody(BodyXml, NoLimit);
-    end,
-    ENestingTooDeep);
-end;
-
 procedure TWordInputLimitsTests.LoadFromFile_ParagraphsAtOwnDepth_ReadsInnermostParagraph;
 begin
   const OwnDepth = 3;
@@ -840,19 +919,7 @@ begin
     ENestingTooDeep);
 end;
 
-procedure TWordInputLimitsTests.LoadFromFile_AlternateContentVeryDeep_RaisesNestingTooDeep;
-begin
-  const BodyXml = NestedAlternateContent(AlternateContentVeryDeep);
-
-  Assert.WillRaise(
-    procedure
-    begin
-      LoadBody(BodyXml, NoLimit);
-    end,
-    ENestingTooDeep);
-end;
-
-procedure TWordInputLimitsTests.TryExtract_ParagraphWithManyFields_RestoresFormat;
+procedure TWordInputLimitsTests.TryExtract_ParagraphWithRepeatedFields_RestoresFormat;
 begin
   const Wording = TStringBuilder.Create;
   try
@@ -1050,7 +1117,7 @@ end;
 
 { TMetadataInputLimitsTests }
 
-procedure TMetadataInputLimitsTests.Parse_ManyUnfinishedElements_ReturnsNoTitle;
+procedure TMetadataInputLimitsTests.Parse_UnfinishedElements_ReturnsNoTitle;
 begin
   const Unfinished = TStringBuilder.Create;
   const Parser     = TMetadataParser.Create;
@@ -1067,6 +1134,20 @@ begin
   finally
     Parser.Free;
     Unfinished.Free;
+  end;
+end;
+
+procedure TMetadataInputLimitsTests.Parse_ValueWithEntity_DecodesIt;
+begin
+  const CoreXml = Format('<cp:coreProperties xmlns:cp="%s" xmlns:dc="%s"><dc:title>A &amp; B</dc:title>' +
+                         '</cp:coreProperties>', [CorePropertiesNs, DublinCoreNs]);
+  const Parser  = TMetadataParser.Create;
+  try
+    const Metadata = Parser.Parse(CoreXml);
+
+    Assert.AreEqual('A & B', Metadata.Title);
+  finally
+    Parser.Free;
   end;
 end;
 

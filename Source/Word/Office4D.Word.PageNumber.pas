@@ -2,9 +2,6 @@ unit Office4D.Word.PageNumber;
 
 interface
 
-uses
-  System.RegularExpressions;
-
 type
   /// <summary>
   /// The right-aligned page number line of a header or footer, as XML. Writing
@@ -54,6 +51,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.RegularExpressions,
   Office4D.Word,
   Office4D.Xml;
 
@@ -118,14 +116,14 @@ begin
   begin
     var ParagraphEnd: Integer;
     var HasField: Boolean;
-    var ReadFormat: string;
-    if TryReadParagraph(Content, ParagraphStart, ParagraphEnd, ReadFormat, HasField) then
+    var ParagraphFormat: string;
+    if TryReadParagraph(Content, ParagraphStart, ParagraphEnd, ParagraphFormat, HasField) then
     begin
       // Without a field it is an ordinary right-aligned line.
       Result := HasField;
       if Result then
       begin
-        PageNumberFormat := ReadFormat;
+        PageNumberFormat := ParagraphFormat;
         RemainingContent := Content.Remove(ParagraphStart - 1, ParagraphEnd - ParagraphStart);
       end;
       Exit;
