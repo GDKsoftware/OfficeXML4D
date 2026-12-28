@@ -1,4 +1,4 @@
-# Office4D
+# OfficeXML4D
 
 <img src="logo.png" align="right" width="128" alt="OfficeXML4D logo"/>
 
